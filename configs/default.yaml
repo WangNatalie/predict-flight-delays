@@ -1,0 +1,29 @@
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  sample_fraction: 0.2
+  delay_threshold_min: 15
+  # Split by date so that the model does not see future flights in training
+  train_months: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  val_months: [10]
+  test_months: [11, 12]
+
+model:
+  embedding_dim: 16
+  hidden_sizes: [128, 64]
+  dropout: 0.2
+
+training:
+  batch_size: 1024
+  epochs: 10
+  learning_rate: 0.001
+  seed: 42
+
+risk_bands:
+  # Delay probability limits for low / medium / high risk
+  medium: 0.3
+  high: 0.6
+
+api:
+  host: 0.0.0.0
+  port: 8000

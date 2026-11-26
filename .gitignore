@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.ipynb_checkpoints/
+.DS_Store
+
+# Data and model files are too large for git
+data/raw/*
+data/interim/*
+data/processed/*
+models/*
+!**/.gitkeep
