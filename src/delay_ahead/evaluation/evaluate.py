@@ -1,1 +1,1 @@
-"""Compare the network against the baseline on the test set; write results to reports/."""
+"""Compare LightGBM against both baselines on the test set; write results to reports/."""

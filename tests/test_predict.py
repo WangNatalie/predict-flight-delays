@@ -1,1 +1,1 @@
-"""Tests for risk-band output."""
+"""Tests for risk tiers, drivers, and actions in the /predict response."""

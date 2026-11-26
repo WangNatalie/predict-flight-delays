@@ -1,28 +1,36 @@
 data:
   raw_dir: data/raw
+  interim_dir: data/interim
   processed_dir: data/processed
-  sample_fraction: 0.2
+  # Use for development only; final run uses 1.0
+  sample_fraction: 0.1
   delay_threshold_min: 15
-  # Split by date so that the model does not see future flights in training
-  train_months: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-  val_months: [10]
-  test_months: [11, 12]
+  # Whole weeks go to one set by (week number mod 5), so all seasons are in each set
+  split:
+    train_weeks_mod5: [0, 1, 2]
+    val_weeks_mod5: [3]
+    test_weeks_mod5: [4]
 
 model:
-  embedding_dim: 16
-  hidden_sizes: [128, 64]
-  dropout: 0.2
-
-training:
-  batch_size: 1024
-  epochs: 10
-  learning_rate: 0.001
+  objective: binary
+  learning_rate: 0.05
+  num_leaves: 63
+  min_child_samples: 100
+  feature_fraction: 0.8
+  bagging_fraction: 0.8
+  bagging_freq: 1
+  lambda_l2: 1.0
+  cat_smooth: 10
   seed: 42
 
+training:
+  max_trees: 3000
+  early_stopping_rounds: 100
+
 risk_bands:
-  # Delay probability limits for low / medium / high risk
-  medium: 0.3
-  high: 0.6
+  # Delay probability limits for low / medium / high risk; placeholders until tuned on validation
+  medium: 0.25
+  high: 0.55
 
 api:
   host: 0.0.0.0
