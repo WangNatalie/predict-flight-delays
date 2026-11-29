@@ -13,3 +13,4 @@ models/*
 !**/.gitkeep
 
 docs/*
+!models/final/

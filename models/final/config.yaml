@@ -1,0 +1,39 @@
+data:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed
+  # DOT airport ID -> description lookup, for October IDs that the vote cannot map
+  airport_id_lookup: data/L_AIRPORT_ID.csv
+  # Use for development only; final run uses 1.0
+  sample_fraction: 0.1
+  delay_threshold_min: 15
+  # Whole weeks go to one set by (week number mod 5), so all seasons are in each set
+  split:
+    train_weeks_mod5: [0, 1, 2]
+    val_weeks_mod5: [3]
+    test_weeks_mod5: [4]
+
+model:
+  objective: binary
+  learning_rate: 0.05
+  num_leaves: 63
+  min_child_samples: 100
+  feature_fraction: 0.8
+  bagging_fraction: 0.8
+  bagging_freq: 1
+  lambda_l2: 1.0
+  cat_smooth: 10
+  seed: 42
+
+training:
+  max_trees: 3000
+  early_stopping_rounds: 100
+
+risk_bands:
+  # Calibrated probability limits, frozen on validation (2026-11-28): High = top ~10% of flights
+  medium: 0.15
+  high: 0.29
+
+api:
+  host: 0.0.0.0
+  port: 8000
