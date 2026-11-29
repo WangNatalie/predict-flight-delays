@@ -24,7 +24,7 @@ Remove these columns: `DEPARTURE_TIME`, `DEPARTURE_DELAY`, `TAXI_OUT`, `WHEELS_O
 Use `ARRIVAL_DELAY` only to make the label. Then remove it.
 
 ### 2.4 Rows to remove
-Remove cancelled and diverted flights (about 2% of rows). They have no arrival delay.
+Remove cancelled and diverted flights (about 2% of rows) before training. They have no arrival delay. But count them in the schedule features (congestion, aircraft legs), because they were in the published schedule.
 
 ### 2.5 Split: week blocks, not months
 The first config split (train Jan–Sep, test Nov–Dec) has a problem. The model never sees November or December in training, so it cannot learn holiday-season patterns. Also, month values that the model did not see in training have no useful meaning for it.
@@ -55,10 +55,11 @@ All features must be known **days before departure**, because planners make thei
 | Where | origin, destination, route (origin–destination) | categorical |
 | When | month, day of week, departure hour, arrival hour | number |
 | When (cyclic) | day of year, departure time of day | sin / cos |
-| Holidays | days to the nearest U.S. federal holiday | number (capped) |
+| Holidays | days to and since the nearest U.S. federal holiday | number (capped at 7 days; a longer cap lets the model identify exact 2015 dates) |
 | Flight | distance, scheduled flight time | number |
-| Aircraft chain | this aircraft's flight number of the day (1st, 2nd, …); scheduled ground time after its previous flight | number |
-| Congestion | scheduled departures at the origin airport in that hour; scheduled arrivals at the destination in that hour | number |
+| Aircraft chain | this aircraft's flight number of the day (1st, 2nd, …) | number |
+| Congestion | scheduled departures at the origin airport in that hour; scheduled arrivals at the destination in that hour; each count ÷ that airport's 90th-percentile hourly count | number |
+| Schedule padding | scheduled time − the route's median scheduled time | number |
 | History | route delay rate, airport delay rate, airline delay rate (from **train weeks only**, out-of-fold for train rows) | number |
 
 Definitions:
@@ -69,6 +70,7 @@ Definitions:
 Notes:
 - Fit all category lists and delay rates on the train set only. Save them in `models/` with the model.
 - Do not use `FLIGHT_NUMBER` or `TAIL_NUMBER` as direct features. They have too many values, and the model will memorize them.
+- **Do not use ground time between an aircraft's flights.** `TAIL_NUMBER` is the aircraft that actually flew. On bad days, airlines swap aircraft, so the chain of flights breaks. Flights with a broken chain were 65% delayed (normal: 19%). With this feature, validation PR-AUC was 0.359; without it, 0.294. The difference is leakage.
 - Times in the data are local, in `HHMM` format. Convert them to minutes. Make sure that flights that cross midnight have correct times.
 - Unknown categories at prediction time (for example a new airport) go to one "unknown" category.
 
@@ -130,6 +132,24 @@ Start with the PRD defaults: Low < 25%, Medium 25–54%, High ≥ 55%. Then chec
 - **Medium:** all flights between the two thresholds.
 
 Talk about these targets with the team. The best targets depend on the cost of a false alarm (an extra crew that is not needed) and the cost of a missed delay (missed connections).
+
+**Result (2026-11-28, run `20261128-123533`):** after calibration, almost no flights score ≥ 0.55, and the 50% precision rule gives a High tier of only 0.3% of flights. The team chose a fixed High share instead: **Low < 0.15 ≤ Medium < 0.33 ≤ High**. On validation:
+
+| Tier | Share of flights | Actual delay rate | Share of all late flights (recall) |
+|---|---|---|---|
+| Low | 40.3% | 10.6% | 23.0% |
+| Medium | 54.6% | 22.6% | 66.5% |
+| High | 5.1% | 38.1% | 10.4% |
+
+High flights are late at 2× the average rate (18.6%). 62% of High flags are on time, so present High as "elevated risk", not "will be late".
+
+**Update (2026-11-28, final run `20261128-180629`):** the final model gives fewer high scores, so High at 0.33 was only 3.4% of flights (recall 6.7%). The team moved High to the top ~10%: **Low < 0.15 ≤ Medium < 0.29 ≤ High**. Isotonic calibration has few distinct scores, so the share is not exact.
+
+| Tier | Val share | Val delay rate | Val recall | Test share | Test delay rate | Test recall |
+|---|---|---|---|---|---|---|
+| Low | 35.5% | 10.4% | 20.0% | 39.7% | 9.5% | 21.3% |
+| Medium | 52.4% | 20.9% | 59.1% | 50.9% | 20.8% | 59.9% |
+| High | 12.0% | 32.4% | 21.0% | 9.4% | 35.2% | 18.7% |
 
 ## 9. Evaluation (test set, use one time only)
 

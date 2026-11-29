@@ -7,7 +7,7 @@ removes them before training.
 
 import polars as pl
 
-from delay_ahead.config import data_path, load_config
+from delay_ahead.config import ROOT, data_path, load_config
 
 LEAKAGE_COLUMNS = [
     "DEPARTURE_TIME", "DEPARTURE_DELAY", "TAXI_OUT", "WHEELS_OFF", "ELAPSED_TIME", "AIR_TIME",
@@ -64,8 +64,24 @@ def october_airport_map(flights: pl.DataFrame) -> dict[str, str]:
     return dict(zip(best["ID"], best["CODE"]))
 
 
-def clean(flights: pl.DataFrame, airport_codes: set[str]) -> pl.DataFrame:
+def lookup_fallback(ids: set[str], lookup: pl.DataFrame, airports: pl.DataFrame) -> dict[str, str]:
+    """Map IDs with no vote through the DOT L_AIRPORT_ID table ("City, ST: Name") by first city + state."""
+    rows = lookup.filter(pl.col("Code").is_in(list(ids))).with_columns(
+        pl.col("Description").str.extract(r"^([^/,]+)", 1).alias("CITY"),
+        pl.col("Description").str.extract(r", (\w\w): ", 1).alias("STATE"),
+    )
+    matches = rows.join(airports.select("IATA_CODE", "CITY", "STATE"), on=["CITY", "STATE"])
+    unique = matches.filter(pl.len().over("Code") == 1)
+    return dict(zip(unique["Code"], unique["IATA_CODE"]))
+
+
+def clean(flights: pl.DataFrame, airports: pl.DataFrame, lookup: pl.DataFrame) -> pl.DataFrame:
+    airport_codes = set(airports["IATA_CODE"])
     mapping = october_airport_map(flights)
+    october = flights.filter(pl.col("MONTH") == 10)
+    missing = (set(october["ORIGIN_AIRPORT"]) | set(october["DESTINATION_AIRPORT"])) - set(mapping)
+    fallback = lookup_fallback(missing, lookup, airports)
+    mapping |= fallback
     is_numeric = pl.col("ORIGIN_AIRPORT").str.contains(r"^\d+$")
     flights = flights.with_columns(
         pl.when(is_numeric).then(pl.col(c).replace_strict(mapping, default=None)).otherwise(pl.col(c)).alias(c)
@@ -87,7 +103,7 @@ def clean(flights: pl.DataFrame, airport_codes: set[str]) -> pl.DataFrame:
         ["YEAR", "MONTH", "DAY", "AIRLINE", "FLIGHT_NUMBER", "ORIGIN_AIRPORT", "SCHEDULED_DEPARTURE"],
         keep="first", maintain_order=True,
     )
-    print(f"October IDs mapped: {len(mapping)}; rows dropped (unknown airport): {unmapped:,}; "
+    print(f"October IDs mapped: {len(mapping)} ({len(fallback)} from lookup table); rows dropped (unknown airport): {unmapped:,}; "
           f"duplicates dropped: {before - flights.height:,}")
     return flights.drop(LEAKAGE_COLUMNS).select(KEEP_COLUMNS)
 
@@ -97,8 +113,11 @@ def main() -> None:
     interim = data_path(cfg, "interim_dir")
     raw = data_path(cfg, "raw_dir")
     flights = pl.read_parquet(interim / "flights_raw.parquet")
-    airport_codes = set(pl.read_csv(raw / "airports.csv")["IATA_CODE"])
-    out = clean(flights, airport_codes)
+    airports = pl.read_csv(raw / "airports.csv")
+    # One airport name in this BTS file is Latin-1, not UTF-8
+    lookup = pl.read_csv(ROOT / cfg["data"]["airport_id_lookup"], schema_overrides={"Code": pl.Utf8},
+                         encoding="utf8-lossy")
+    out = clean(flights, airports, lookup)
     out.write_parquet(interim / "flights_clean.parquet")
     print(f"Wrote {out.height:,} scheduled flights; delay rate (completed): {out['IS_DELAYED'].mean():.3f}")
 

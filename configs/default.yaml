@@ -2,6 +2,8 @@ data:
   raw_dir: data/raw
   interim_dir: data/interim
   processed_dir: data/processed
+  # DOT airport ID -> description lookup, for October IDs that the vote cannot map
+  airport_id_lookup: data/L_AIRPORT_ID.csv
   # Use for development only; final run uses 1.0
   sample_fraction: 0.1
   delay_threshold_min: 15
@@ -28,9 +30,9 @@ training:
   early_stopping_rounds: 100
 
 risk_bands:
-  # Delay probability limits for low / medium / high risk; placeholders until tuned on validation
-  medium: 0.25
-  high: 0.55
+  # Calibrated probability limits, frozen on validation (2026-11-28): High = top ~10% of flights
+  medium: 0.15
+  high: 0.29
 
 api:
   host: 0.0.0.0
