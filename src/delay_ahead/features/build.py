@@ -16,13 +16,14 @@ NUM_FEATURES = [
     "DEP_TIME_SIN", "DEP_TIME_COS", "MONTH_SIN", "MONTH_COS",
     "DAYS_TO_HOLIDAY", "DAYS_SINCE_HOLIDAY",
     "DISTANCE", "SCHEDULED_TIME",
-    "LEG_NUMBER", "GROUND_TIME",
+    "LEG_NUMBER",
     "ORIGIN_DEP_HOUR_COUNT", "DEST_ARR_HOUR_COUNT",
+    "ORIGIN_CONGESTION_RATIO", "DEST_CONGESTION_RATIO", "SCHEDULE_PADDING",
     *RATE_COLUMNS.values(),
 ]
 FEATURES = CAT_FEATURES + NUM_FEATURES
 ID_COLUMNS = ["DATE", "FLIGHT_NUMBER", "TAIL_NUMBER", "SCHEDULED_DEPARTURE", "SCHEDULED_ARRIVAL"]
-HOLIDAY_CAP_DAYS = 30
+HOLIDAY_CAP_DAYS = 7
 
 
 def _hhmm_to_minutes(col: str) -> pl.Expr:
@@ -56,18 +57,23 @@ def schedule_features(df: pl.DataFrame) -> pl.DataFrame:
     ).with_columns(
         pl.len().over("DATE", "ORIGIN_AIRPORT", "DEP_HOUR").alias("ORIGIN_DEP_HOUR_COUNT"),
         pl.len().over("DATE", "DESTINATION_AIRPORT", "ARR_HOUR").alias("DEST_ARR_HOUR_COUNT"),
+        # Minutes more (+) or less (-) than the usual scheduled time for the route
+        (pl.col("SCHEDULED_TIME") - pl.col("SCHEDULED_TIME").median().over("ROUTE")).alias("SCHEDULE_PADDING"),
+    ).with_columns(
+        # Hourly count relative to the airport's usual busy hour (90th percentile), so that size and load are separate
+        (pl.col("ORIGIN_DEP_HOUR_COUNT") / pl.col("ORIGIN_DEP_HOUR_COUNT").quantile(0.9).over("ORIGIN_AIRPORT"))
+        .alias("ORIGIN_CONGESTION_RATIO"),
+        (pl.col("DEST_ARR_HOUR_COUNT") / pl.col("DEST_ARR_HOUR_COUNT").quantile(0.9).over("DESTINATION_AIRPORT"))
+        .alias("DEST_CONGESTION_RATIO"),
     )
 
     # Aircraft chain: order each aircraft's flights in a day by scheduled departure
     df = df.sort("TAIL_NUMBER", "DATE", "DEP_MIN", nulls_last=True)
-    leg = pl.col("TAIL_NUMBER").is_not_null()
-    prev_arr = pl.col("ARR_MIN").shift(1).over("TAIL_NUMBER", "DATE")
-    prev_dest = pl.col("DESTINATION_AIRPORT").shift(1).over("TAIL_NUMBER", "DATE")
-    ground = pl.col("DEP_MIN") - prev_arr
+    # TAIL_NUMBER is the aircraft that actually flew. Ground time between legs is not used: after aircraft
+    # swaps on bad days the chain breaks, which leaks the outcome (65% delay rate vs 19%).
     df = df.with_columns(
-        pl.when(leg).then(pl.int_range(1, pl.len() + 1).over("TAIL_NUMBER", "DATE")).alias("LEG_NUMBER"),
-        # Ground time is unknown if the previous leg did not end at this airport or the times cross midnight
-        pl.when(leg & (prev_dest == pl.col("ORIGIN_AIRPORT")) & (ground >= 0)).then(ground).alias("GROUND_TIME"),
+        pl.when(pl.col("TAIL_NUMBER").is_not_null())
+        .then(pl.int_range(1, pl.len() + 1).over("TAIL_NUMBER", "DATE")).alias("LEG_NUMBER"),
     )
 
     return df.join(holiday_table(df["DATE"].unique()), on="DATE", how="left")

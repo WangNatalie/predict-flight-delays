@@ -11,3 +11,6 @@ data/interim/*
 data/processed/*
 models/*
 !**/.gitkeep
+
+docs/*
+!models/final/
