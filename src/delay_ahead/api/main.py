@@ -5,12 +5,16 @@ Run from the repo root:  uvicorn delay_ahead.api.main:app --reload --port 8000  
 """
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from delay_ahead.agent import DelayAheadAgent
+from delay_ahead.agent.agent import api_key as agent_api_key
+from delay_ahead.agent.agent import status as agent_status
 from delay_ahead.api import aggregations, assistant
 from delay_ahead.api.reference import AIRLINES, AIRPORTS, GATE_SCOPE, REPLAY_TIME, THRESHOLD_DEFINITION
 from delay_ahead.api.schemas import AssistantReply, AssistantRequest, PredictRequest, Tier
@@ -39,7 +43,8 @@ def flight_or_404(flight_id: str) -> dict:
 
 @app.get("/api/v1/health")
 def health() -> dict:
-    return {"status": "ok", "flights": len(aggregations.load_flights()), "scorer": type(scorer).__name__}
+    return {"status": "ok", "flights": len(aggregations.load_flights()), "scorer": type(scorer).__name__,
+            "assistant": agent_status()}
 
 
 @app.get("/api/v1/meta")
@@ -95,7 +100,32 @@ def predict(req: PredictRequest) -> dict:
     return aggregations.predict(flight_or_404(req.flight_id), in_range(req.date), req.scheduled_departure, req.leg_of_day)
 
 
+log = logging.getLogger("delay_ahead.assistant")
+_agents: dict[str, DelayAheadAgent] = {}
+
+
 @app.post("/api/v1/assistant", response_model=AssistantReply)
 def ask(req: AssistantRequest) -> dict:
-    """Guardrailed assistant: answers only from the model output for one flight."""
-    return assistant.reply(req.role, req.message, in_range(req.date), req.flight_id)
+    """AI assistant (LLM agent on Groq). Gate announcement drafts, a missing API key and an unreachable API use the rule-based assistant."""
+    on = in_range(req.date)
+    if assistant.asks_for_draft(req.role, req.message):
+        return assistant.reply(req.role, req.message, on, req.flight_id)
+    if not agent_api_key():
+        return rules_fallback(req, on, "No API key is set", "GROQ_API_KEY is not set")
+    if req.session_id not in _agents:
+        if len(_agents) >= 200:
+            _agents.pop(next(iter(_agents)))
+        _agents[req.session_id] = DelayAheadAgent(req.role)
+    agent = _agents[req.session_id]
+    agent.set_role(req.role)
+    agent.focus(req.flight_id, on)
+    out = agent.chat(req.message)
+    if out["offline"]:
+        return rules_fallback(req, on, "The AI model did not answer", out["error"])
+    return {"reply": out["reply"], "refused": out["refused"], "draft": None, "source": "ai"}
+
+
+def rules_fallback(req: AssistantRequest, on: date, reason: str, detail: str) -> dict:
+    """Rule-based reply when the LLM cannot answer. Logged and labeled, so a broken key or model is not hidden."""
+    log.warning("Assistant fell back to rule-based replies: %s", detail)
+    return {**assistant.reply(req.role, req.message, on, req.flight_id), "fallback_reason": reason}

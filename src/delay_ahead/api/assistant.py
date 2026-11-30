@@ -19,6 +19,11 @@ from delay_ahead.api import aggregations as service
 REFUSE_MINUTES = re.compile(r"\b(minutes?|how late|exact time|what time|when will|eta|how long)\b")
 REFUSE_ACTIONS = re.compile(r"\b(rebook\w*|book|booking|seats?|cancel\w*|refunds?|change the schedule|reschedul\w*|move the flight)\b")
 ACTION_WORDS = re.compile(r"\b(first|do|actions?|next)\b")
+DRAFT_WORDS = re.compile(r"\b(announce\w*|draft|notice|passengers?)\b")
+
+
+def asks_for_draft(role: str, message: str) -> bool:
+    return role == "gate" and bool(DRAFT_WORDS.search(message.lower()))
 
 
 def guardrail(message: str) -> str | None:
@@ -44,9 +49,8 @@ def reply(role: str, message: str, on: date, flight_id: str | None) -> dict:
     a = service.alert(flight, on)
     name = f"{a['airline']} {a['flight_number']}"
     pct = round(a["delay_probability"] * 100)
-    reasons = [d["label"][0].lower() + d["label"][1:] for d in a["top_drivers"][:2]]
     m = message.lower()
-    if role == "gate" and any(k in m for k in ("announce", "draft", "notice", "passenger")):
+    if asks_for_draft(role, message):
         body = ("We expect an on-time departure." if a["risk_tier"] == "Low" else
                 f"Busy traffic at {a['origin_name']} may delay our arrival. If your connection is less than 45 minutes "
                 "after landing, please see an agent at the desk now so we can check your options.")
@@ -57,9 +61,13 @@ def reply(role: str, message: str, on: date, flight_id: str | None) -> dict:
         steps = a["gate_actions"] if role == "gate" else a["planner_actions"]
         return {"reply": f"For a {a['risk_tier'].lower()}-risk flight, start with: " + "; ".join(s.lower() for s in steps) + ".",
                 "refused": False, "draft": None}
+    route = round(a["route_delay_rate"] * 100)
+    compare = "higher than" if pct > route + 2 else "lower than" if pct < route - 2 else "about the same as"
+    # The route sentence already covers the route reason
+    reasons = [d["label"] for d in a["top_drivers"] if d["feature"] != "ROUTE_RATE"][:2]
     return {
-        "reply": (f"{name} ({a['origin_name']} to {a['destination_name']}, {a['scheduled_departure_label']}) has a {pct}% chance "
-                  f"of arriving 15+ minutes late. This route is usually {round(a['route_delay_rate'] * 100)}%. "
-                  f"The main reasons: {reasons[0]}, and {reasons[1]}."),
+        "reply": (f"{name} from {a['origin_name']} to {a['destination_name']} leaves at {a['scheduled_departure_label']}. "
+                  f"It has a {pct}% chance of arriving 15 or more minutes late. That is {compare} usual: "
+                  f"on this route, {route}% of flights arrive late.\n\nMain reasons:\n" + "\n".join(f"- {r}" for r in reasons)),
         "refused": False, "draft": None,
     }

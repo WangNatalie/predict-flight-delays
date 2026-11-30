@@ -23,7 +23,7 @@ Dataset: [2015 Flight Delays and Cancellations](https://www.kaggle.com/datasets/
 └──────────────────────────────────────────────────────────────────┘
 
 ┌──────────────────────── online ──────────────────────────────────┐
- FastAPI (src/delay_ahead/api, /api/v1)  ←── HTTP ──  Next.js (frontend/)
+ FastAPI (src/delay_ahead/api, /api/v1)  ←── HTTP ──  Next.js (app/)
    POST /predict                    live score, what-if simulator    /planner
    GET  /dashboard/summary          KPIs + heatmap                   /planner/what-if
                                                                      /gate
@@ -55,8 +55,8 @@ predict-flight-delays/
 │   ├── evaluation/             Metrics and model-vs-baseline comparison
 │   ├── inference/              predict, explain (SHAP), actions, batch_score
 │   ├── api/                    FastAPI app, schemas, dashboard aggregations
-│   └── agent/                  LLM chatbot agent (Ollama): router, tools, terminal tester
-├── frontend/                   Next.js + Tailwind web app
+│   └── agent/                  LLM chat assistant (Groq): router, tools, terminal tester
+├── app/                        Next.js + Tailwind web app
 │   └── src/
 │       ├── app/                /planner, /planner/what-if, /gate (/ redirects to /planner)
 │       ├── components/         AppShell (sidebar, role switch, assistant), planner/, gate/
@@ -75,7 +75,7 @@ pip install -e ".[dev]"
 
 Frontend (Node 20+):
 ```bash
-cd frontend && npm install
+cd app && npm install
 ```
 
 To download the data, you need a Kaggle account and an API token (see the [kagglehub docs](https://github.com/Kaggle/kagglehub)).
@@ -95,61 +95,36 @@ python -m delay_ahead.data.bts
 python -m delay_ahead.inference.batch_score --flights data/interim/bts_flights.parquet
 
 uvicorn delay_ahead.api.main:app --reload        # API on http://localhost:8000
-cd frontend && npm run dev                       # Web app on http://localhost:3000
+cd app && npm run dev                            # Web app on http://localhost:3000
 ```
 
 Run tests with `pytest`.
 
-## Web app: sample scorer until batch scoring is done
+## Web app data
 
 After step 7, the API serves AA flights from Dec 1, 2025 to Feb 28, 2026 through `ModelScorer` and runs the model live for what-if changes. Without `data/processed/scored_flights.parquet` (or with `DELAY_AHEAD_SAMPLE=1`, as in the tests), it serves **66 sample flights** from `src/delay_ahead/api/sample_data/` through `SampleScorer`. Risk tiers come from `risk_bands` in `models/final/config.yaml`.
 
-To switch to the real model:
-1. Write `ModelScorer` in `api/scoring.py` with the same `explain(flight, on, dep_minutes=None, leg=None)` and `heatmap(on)` methods. `explain` loads `models/final`, builds the feature row (with the what-if overrides), returns the calibrated probability and SHAP contributions grouped into the keys in `inference/explain.py` (`COLUMNS`). Then set `scorer = ModelScorer()`.
-2. Point `load_flights()` in `api/aggregations.py` at the batch-scored Parquet/SQLite file.
+The demo "today" is Mon 1 Dec 2025, 16:40 (`demo.today` in `configs/default.yaml`). The planner sees the American Airlines network. The DOT data has no gate numbers, so the gate view lists American's departures from O'Hare.
 
-The demo "today" is Thu 17 Dec 2015, 16:40 (`api/reference.py`). The DOT data has no gate numbers, so the gate view lists one airline's departures from one airport (American at O'Hare).
+## Chat assistant (LLM on Groq)
 
-## Chatbot agent (LLM)
-
-`src/delay_ahead/agent/` is a chat assistant for both roles. It runs on a local LLM through [Ollama](https://ollama.com). The settings are in the `agent:` section of `configs/default.yaml`. It is standalone for now: `POST /assistant` still uses the rule-based `api/assistant.py`.
+The "Ask assistant" chat uses the agent in `src/delay_ahead/agent/` with `qwen/qwen3.8-27b` on Groq (settings: `agent:` in `configs/default.yaml`). Put your key (from console.groq.com) in a `.env` file at the repo root, then restart the API. `.env` is in `.gitignore`; a key set in the shell takes priority.
 
 ```bash
-ollama pull llama3.2:3b                          # one time
-ollama serve                                     # if Ollama is not already running
-python -m delay_ahead.agent.cli                  # terminal tester: /role, /reset, exit
+cp .env.example .env                             # then fill in GROQ_API_KEY=
+python -m delay_ahead.agent.cli                  # optional terminal tester: /role, /reset, exit
 ```
+
+Without a key, or when the API cannot be reached, the chat uses the rule-based replies in `api/assistant.py`. Gate announcement drafts always use the rule-based text.
 
 Each message goes through 4 steps:
 1. **Guardrail:** `guardrail()` from `api/assistant.py` refuses minutes, exact times and rebooking before the LLM runs.
 2. **Route:** the LLM returns JSON with the intent, flight, airport and date words; regex backs it up.
 3. **Act:** a tool in `agent/tools.py` gets the flight or airport from `api/aggregations.py`, so it shows the same numbers as the web app.
-4. **Respond:** the LLM writes the reply from the tool result only.
-
-The fixed actions from `inference/actions.py` are added by code, never by the LLM.
-
-**For the UI team:**
-
-```python
-from delay_ahead.agent import DelayAheadAgent
-
-agent = DelayAheadAgent("gate")                  # or "planner" (same roles as /assistant)
-out = agent.chat("Is AA 1482 late tomorrow?")
-out["reply"]     # text for the chat bubble
-out["intent"]    # "flight_risk" | "airport_summary" | "general"
-out["data"]      # raw tool result (dict or None); out["data"]["kind"] tells its shape
-out["refused"]   # True when the guardrail blocked the question
-agent.set_role("planner"); agent.reset()
-```
-
-Keep one agent per chat session. It remembers the last flight, so "what about Saturday?" and "why?" work. If Ollama is offline, `reply` says so and `data` still has the prediction.
-
-To put it behind `POST /assistant` later, keep one agent per session (the request has no session ID yet). When Ollama is offline, fall back to `assistant.reply()`. Keep the `{reply, refused, draft}` shape; announcement drafts stay in `assistant.py`.
-
-**For the model team:** the agent calls only `api/aggregations.py`. When `ModelScorer` and the batch-scored flights are wired in, the chatbot uses them with no change.
+4. **Respond:** the LLM writes the reply from the tool result only. The fixed actions from `inference/actions.py` are added by code.
 
 ## Cleanup
 
 ```bash
-rm -rf data/raw/* data/interim/* data/processed/* models/* .venv frontend/node_modules frontend/.next
+rm -rf data/raw/* data/interim/* data/processed/* models/* .venv app/node_modules app/.next
 ```

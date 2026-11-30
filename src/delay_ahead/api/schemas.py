@@ -23,9 +23,12 @@ class AssistantRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     flight_id: Optional[str] = None
     date: dt.date = REPLAY_DATE
+    session_id: str = Field("default", max_length=64, description="One chat; the AI agent keeps its memory per session")
 
 
 class AssistantReply(BaseModel):
     reply: str
     refused: bool
     draft: Optional[str] = None
+    source: Literal["ai", "rules"] = "rules"
+    fallback_reason: Optional[str] = Field(None, description="Set when the AI could not answer and the rules did")

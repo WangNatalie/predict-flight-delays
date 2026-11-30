@@ -91,6 +91,9 @@ export interface AssistantReply {
   reply: string;
   refused: boolean;
   draft: string | null;
+  source: 'ai' | 'rules';
+  /** Set when the AI could not answer and the rule-based assistant did */
+  fallback_reason: string | null;
 }
 
 export interface FlightFilters {

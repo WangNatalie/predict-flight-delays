@@ -24,7 +24,7 @@ const CHANGED_KEYS: Record<string, (p: Prediction, ref: { date: string }) => boo
 
 export default function WhatIfSimulator() {
   const { meta, seed, setContextFlight } = useApp();
-  const [flightId, setFlightId] = useState(seed?.flightId ?? 'AA1482');
+  const [flightId, setFlightId] = useState(seed?.flightId ?? meta.flights[0].id);
   const [date, setDate] = useState(seed?.date ?? meta.replay.date);
   const [mins, setMins] = useState(seed ? toMinutes(seed.departure) : 480);
   const [leg, setLeg] = useState(seed?.leg ?? 4);

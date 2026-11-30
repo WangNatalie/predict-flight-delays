@@ -57,11 +57,11 @@ def flight_labels(airline: str | None = None, limit: int = 3) -> list[str]:
 
 
 # --- Tool 1: one flight -------------------------------------------------------
-def get_flight_risk(airline: str, flight_number: str | int, on: date, role: str) -> dict:
+def get_flight_risk(airline: str, flight_number: str | int, on: date, role: str, flight_id: str | None = None) -> dict:
     """Risk, top reasons and fixed actions for one flight on one date."""
     if err := _out_of_range("flight_risk", on):
         return err
-    flight = find_flight(airline, flight_number, on)
+    flight = service.get_flight(flight_id) if flight_id else find_flight(airline, flight_number, on)
     if flight is None:
         return {"kind": "flight_risk", "found": False, "date": on.isoformat(),
                 "message": f"{airline.upper()} {flight_number} is not in the schedule.",
