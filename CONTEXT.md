@@ -25,6 +25,7 @@ Predict if a flight arrives 15+ minutes late (`IS_DELAYED`, ~18.9% positive). Ou
 - **Calibration:** raw LightGBM is overconfident above 0.3 (says 0.44, actual 0.34). Isotonic fit on val fixes it.
 - **Model:** LightGBM, no class weights, isotonic calibration if needed.
 - **Risk tiers (2026-11-28):** Low < 0.15 ≤ Medium < 0.33 ≤ High. PRD 0.55 gives ~0% High after calibration. Val: High 5.1% of flights, 38.1% late (2× average), recall 10.4%; Low 40.3%, 10.6% late. Label High as "elevated risk".
+- **Chatbot agent (2026-11-29):** `src/delay_ahead/agent/`, local Ollama `llama3.2:3b` through the `openai` client. Steps: guardrail (`api/assistant.guardrail`), then route (LLM JSON + regex), then act (tools over `api/aggregations.py`), then respond (LLM, tool result only). For the 3B model: tool turns get no chat history, numbers are pre-formatted as %, raw SHAP impacts are hidden, not-found suggestions are capped at 3, and the fixed actions are appended by code. Standalone for now (user decision); `/assistant` stays rule-based. Roles `gate`/`planner`, demo today = `REPLAY_DATE`.
 - **Explainability:** TreeSHAP via LightGBM `pred_contrib=True`, grouped by feature group, top 3 mapped to plain-English text.
 
 ## Status
@@ -36,6 +37,7 @@ Predict if a flight arrives 15+ minutes late (`IS_DELAYED`, ~18.9% positive). Ou
 - 2026-11-28: **Final model is now `models/20261128-180629`** (26 features, holiday cap 7, congestion ratio + schedule padding), replacing run A. Test (`reports/final/metrics.json`): ROC-AUC 0.6675, PR-AUC 0.2908, Brier 0.1379. Tiers (High cutoff moved from 0.33 to 0.29 = top ~10%, user decision): test Low 39.7% at 9.5% late, Medium 50.9% at 20.8%, High 9.4% at 35.2% (recall 18.7%). Purged val 0.643, so the realistic range is 0.643–0.668. Model predicts too low above 0.3 on test (0.33 vs 0.37). Test weeks have now been used twice; no decision used test results.
 - 2026-11-28: Final model is copied to `models/final/` and committed (19 MB, plain git, no LFS; `.gitignore` excepts only this folder). Its `config.yaml` is the current config (High 0.29), not the run's copy (0.33). The app should load from `models/final/`. Move to a bucket or model registry if retraining becomes regular or the model passes ~50 MB.
 - 2026-11-29: Web app built from the v7 design (`feature/delay-ahead-app`): Next.js screens for both roles, API routes in `api/` (+ `/meta`, `/assistant`), `inference/actions.py` playbooks, `inference/explain.py` plain-English reasons. The API runs on `SampleScorer` (66 sample flights, probabilities on the calibrated scale, tiers from `models/final/config.yaml`) until the real model is wired in.
+- 2026-11-29: LLM chatbot agent added on branch `chatbot` (standalone + terminal tester `python -m delay_ahead.agent.cli`); tested live with Ollama.
 - **Next:** batch_score, `ModelScorer` in `api/scoring.py` (load `models/final`, SHAP grouped into `explain.COLUMNS`), point `aggregations.load_flights()` at the scored file.
 
 ## Open questions

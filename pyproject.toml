@@ -16,6 +16,7 @@ dependencies = [
     "kagglehub",
     "fastapi",
     "uvicorn",
+    "openai",
 ]
 
 [project.optional-dependencies]
