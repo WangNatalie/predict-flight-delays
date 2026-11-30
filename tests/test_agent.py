@@ -11,9 +11,8 @@ from delay_ahead.agent.agent import parse_date_text, regex_route
 from delay_ahead.agent.prompts import tool_result_message
 from delay_ahead.agent.tools import get_airport_summary, get_flight_risk
 from delay_ahead.api import aggregations
-from delay_ahead.api.reference import REPLAY_DATE
 
-TODAY = REPLAY_DATE  # Thursday 2015-12-17
+TODAY = date(2015, 12, 17)  # A Thursday
 
 
 class FakeClient:

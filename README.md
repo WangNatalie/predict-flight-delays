@@ -89,7 +89,10 @@ python -m delay_ahead.data.split                 # 3. Split by week blocks
 python -m delay_ahead.features.build             # 4. Make features
 python -m delay_ahead.training.train             # 5. Train
 python -m delay_ahead.evaluation.evaluate        # 6. Compare with baselines
-python -m delay_ahead.inference.batch_score      # 7. Score flights for the dashboard
+# 7. Score the demo flights (Dec 2025 – Feb 2026). First download the 3 BTS monthly zips
+#    (URL in src/delay_ahead/data/bts.py) to data/raw/bts/
+python -m delay_ahead.data.bts
+python -m delay_ahead.inference.batch_score --flights data/interim/bts_flights.parquet
 
 uvicorn delay_ahead.api.main:app --reload        # API on http://localhost:8000
 cd frontend && npm run dev                       # Web app on http://localhost:3000
@@ -99,7 +102,7 @@ Run tests with `pytest`.
 
 ## Web app: sample scorer until batch scoring is done
 
-Until steps 7 (`batch_score`) and the live model in the API are wired in, the API serves **66 sample flights** (all 14 airlines, real routes, `flights.csv` column names) from `src/delay_ahead/api/sample_data/` through `SampleScorer` in `src/delay_ahead/api/scoring.py`. Its probabilities are scaled to the real model's calibrated range, and the risk tiers come from `risk_bands` in `models/final/config.yaml` (Low < 0.15 ≤ Medium < 0.29 ≤ High).
+After step 7, the API serves AA flights from Dec 1, 2025 to Feb 28, 2026 through `ModelScorer` and runs the model live for what-if changes. Without `data/processed/scored_flights.parquet` (or with `DELAY_AHEAD_SAMPLE=1`, as in the tests), it serves **66 sample flights** from `src/delay_ahead/api/sample_data/` through `SampleScorer`. Risk tiers come from `risk_bands` in `models/final/config.yaml`.
 
 To switch to the real model:
 1. Write `ModelScorer` in `api/scoring.py` with the same `explain(flight, on, dep_minutes=None, leg=None)` and `heatmap(on)` methods. `explain` loads `models/final`, builds the feature row (with the what-if overrides), returns the calibrated probability and SHAP contributions grouped into the keys in `inference/explain.py` (`COLUMNS`). Then set `scorer = ModelScorer()`.

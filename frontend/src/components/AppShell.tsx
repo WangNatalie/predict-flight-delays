@@ -37,7 +37,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [context, setContext] = useState<{ id: string | null; date: string }>({ id: null, date: "2015-12-17" });
+  const [context, setContext] = useState<{ id: string | null; date: string }>({ id: null, date: "" });
   const [seed, setSeed] = useState<WhatIfSeed | null>(null);
 
   const setContextFlight = useCallback((id: string | null, date: string) => setContext({ id, date }), []);
@@ -82,7 +82,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <main className="main">{children}</main>
         <Assistant role={role} open={askOpen}
           flightId={context.id}
-          date={context.date}
+          date={context.date || meta.data.replay.date}
           rightOffset={panelOpen && pathname === "/planner" ? 494 : 28}
           onToggle={() => { setAskOpen(!askOpen); setMenuOpen(false); }} />
       </div>

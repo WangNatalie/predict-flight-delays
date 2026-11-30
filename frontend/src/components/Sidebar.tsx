@@ -53,7 +53,7 @@ export default function Sidebar({ role, pathname, collapsed, menuOpen, onToggle,
 
       {!collapsed && (
         <p className="side-note">
-          Scores come from 2015 US DOT flight records for all 14 airlines in the data. They show the chance of arriving 15+ minutes late. Weather isn&apos;t included.
+          Scores come from a model trained on 2015 US DOT flight records. They show the chance of arriving 15+ minutes late. Weather isn&apos;t included.
         </p>
       )}
 

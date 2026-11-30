@@ -1,22 +1,21 @@
-"""The scorer the API calls. This is the one place the trained model plugs in.
-
-`SampleScorer` serves 66 made-up but realistic flights (sample_data/sample_flights.json)
-so the frontend works before batch scoring is done. Its probabilities are scaled to the
-real model's calibrated range (High ≈ top 10% at ≥ 0.29).
-
-To use the real model, write a `ModelScorer` with the same two methods:
-- `explain(flight, on, dep_minutes=None, leg=None) -> Explanation`: load `models/final`,
-  build the feature row (with the overrides for the what-if simulator), run the calibrated
-  LightGBM and group `pred_contrib=True` SHAP values into `explain.COLUMNS` keys.
-- `heatmap(on) -> [{"airport", "values"}]`: average scored probability by origin x hour.
-Then set `scorer = ModelScorer()` at the bottom of this file.
+"""The scorer the API calls. `ModelScorer` serves batch-scored flights (inference/batch_score.py) and runs
+the final model live for what-if changes. `SampleScorer` serves 66 made-up flights for tests and for a
+checkout without data files (or with DELAY_AHEAD_SAMPLE=1).
 """
 from __future__ import annotations
 
+import json
+import math
+import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from functools import lru_cache
+from pathlib import Path
 
-from delay_ahead.api.reference import HEATMAP_AIRPORTS, HEATMAP_HOURS, REPLAY_DATE
+import polars as pl
+
+from delay_ahead.api.reference import HEATMAP_AIRPORTS, HEATMAP_HOURS
+from delay_ahead.config import ROOT, load_config
 
 FEATURES = ["DEP_HOUR", "ORIGIN_VOLUME", "DEST_VOLUME", "LEG_OF_DAY", "ROUTE_RATE",
             "AIRLINE", "DISTANCE", "MONTH", "DAY_OF_WEEK"]
@@ -41,7 +40,7 @@ class Explanation:
 class SampleScorer:
     """Placeholder until the real model is wired in. Not a trained model."""
 
-    reference_date = REPLAY_DATE
+    today = date(2015, 12, 16)
     base_value = 0.10  # SHAP base value of the sample scale
     _scale = 0.55      # sample units -> calibrated probability points
     _dow = [0.02, -0.03, -0.02, 0.04, 0.05, -0.06, 0.01]                      # Mon..Sun
@@ -54,6 +53,23 @@ class SampleScorer:
         if hour < 5:
             return 0.03
         return (min(hour, 21) - 5) * 0.03 - ((hour - 21) * 0.04 if hour > 21 else 0)
+
+    @lru_cache
+    def _all(self) -> list[dict]:
+        return json.loads((Path(__file__).parent / "sample_data" / "sample_flights.json").read_text())
+
+    def flights(self, on: date) -> list[dict]:
+        """Sample flights fly every day."""
+        return self._all()
+
+    def flight(self, flight_id: str) -> dict | None:
+        return next((f for f in self._all() if f["id"] == flight_id), None)
+
+    def dates(self) -> list[str] | None:
+        return None
+
+    def valid(self, on: date) -> bool:
+        return on.year == 2015
 
     def explain(self, flight: dict, on: date, dep_minutes: int | None = None, leg: int | None = None) -> Explanation:
         c = dict(flight["sample_contributions"])
@@ -81,4 +97,97 @@ class SampleScorer:
         return rows
 
 
-scorer = SampleScorer()
+class ModelScorer:
+    """Flights and scores from data/processed/scored_flights.parquet; changed inputs are scored live."""
+
+    def __init__(self, processed: Path):
+        from delay_ahead.features.build import FEATURES, holiday_table
+        from delay_ahead.inference.predict import GROUPS, Model
+
+        self._features, self._groups, self._holidays = FEATURES, list(GROUPS), holiday_table
+        self.model = Model()
+        self.scored = pl.read_parquet(processed / "scored_flights.parquet")
+        self.counts = pl.read_parquet(processed / "hourly_counts.parquet")
+        self.base_value = float(self.scored["BASE"][0])
+        self._dates = set(self.scored["DATE"].unique())
+        demo = load_config()["demo"]["today"]
+        self.today = demo if demo in self._dates else min(self._dates)
+
+    @lru_cache(maxsize=64)
+    def flights(self, on: date) -> list[dict]:
+        rows = self.scored.filter(pl.col("DATE") == on).to_dicts()
+        return [{
+            "id": r["ID"], "DATE": r["DATE"], **{k: r[k] for k in (
+                "AIRLINE", "FLIGHT_NUMBER", "TAIL_NUMBER", "ORIGIN_AIRPORT", "DESTINATION_AIRPORT",
+                "SCHEDULED_DEPARTURE", "SCHEDULED_ARRIVAL", "SCHEDULED_TIME", "DISTANCE", "ROUTE_DELAY_RATE")},
+            "LEG_OF_DAY": r["LEG_NUMBER"] or 1,
+            "probability": r["PROBABILITY"],
+            "contributions": {g: r[f"C_{g}"] for g in self._groups},
+            "features": {k: r[k] for k in self._features},
+        } for r in rows]
+
+    def flight(self, flight_id: str) -> dict | None:
+        try:
+            on = datetime.strptime(flight_id.rsplit("-", 1)[1], "%Y%m%d").date()
+        except (IndexError, ValueError):
+            return None
+        return next((f for f in self.flights(on) if f["id"] == flight_id), None)
+
+    def dates(self) -> list[str]:
+        return sorted(d.isoformat() for d in self._dates)
+
+    def valid(self, on: date) -> bool:
+        return on in self._dates
+
+    @lru_cache(maxsize=256)
+    def _hourly(self, on: date, airport: str) -> tuple[list[int], list[int]]:
+        dep, arr = [0] * 24, [0] * 24
+        for r in self.counts.filter((pl.col("DATE") == on) & (pl.col("AIRPORT") == airport)).iter_rows(named=True):
+            dep[r["HOUR"]], arr[r["HOUR"]] = r["DEP"], r["ARR"]
+        return dep, arr
+
+    def explain(self, flight: dict, on: date, dep_minutes: int | None = None, leg: int | None = None) -> Explanation:
+        dep0 = hhmm_to_minutes(flight["SCHEDULED_DEPARTURE"])
+        dep = dep0 if dep_minutes is None else dep_minutes
+        if on == flight["DATE"] and dep == dep0 and leg in (None, flight["LEG_OF_DAY"]):
+            return Explanation(flight["probability"], flight["contributions"], self.base_value)
+
+        x = dict(flight["features"])
+        arr = (hhmm_to_minutes(flight["SCHEDULED_ARRIVAL"]) + dep - dep0) % 1440
+        holidays = self._holidays(pl.Series([on])).row(0, named=True)
+        x.update(
+            MONTH=on.month, DAY_OF_WEEK=on.isoweekday(), DEP_HOUR=dep // 60, ARR_HOUR=arr // 60,
+            MONTH_SIN=math.sin(2 * math.pi * (on.month - 1) / 12), MONTH_COS=math.cos(2 * math.pi * (on.month - 1) / 12),
+            DEP_TIME_SIN=math.sin(2 * math.pi * dep / 1440), DEP_TIME_COS=math.cos(2 * math.pi * dep / 1440),
+            DAYS_TO_HOLIDAY=holidays["DAYS_TO_HOLIDAY"], DAYS_SINCE_HOLIDAY=holidays["DAYS_SINCE_HOLIDAY"],
+        )
+        if leg is not None:
+            x["LEG_NUMBER"] = leg
+        # Counts on the new date and hour; +1 when the flight moves into a slot it was not counted in
+        f0 = flight["features"]
+        for col, ratio, airport, hour, hour0, side in (
+            ("ORIGIN_DEP_HOUR_COUNT", "ORIGIN_CONGESTION_RATIO", flight["ORIGIN_AIRPORT"], dep // 60, dep0 // 60, 0),
+            ("DEST_ARR_HOUR_COUNT", "DEST_CONGESTION_RATIO", flight["DESTINATION_AIRPORT"], arr // 60, f0["ARR_HOUR"], 1),
+        ):
+            moved = on != flight["DATE"] or hour != hour0
+            x[col] = self._hourly(on, airport)[side][hour] + int(moved)
+            x[ratio] = x[col] * f0[ratio] / f0[col]  # the airport's busy-hour level is fixed
+
+        p, base, c = self.model.score(pl.DataFrame([x], schema_overrides={"LEG_NUMBER": pl.Int64}))
+        return Explanation(float(p[0]), {g: float(v[0]) for g, v in c.items()}, base)
+
+    def heatmap(self, on: date) -> list[dict]:
+        """Average probability by origin x departure hour for the 8 busiest origins; None where no flights leave."""
+        flights = self.flights(on)
+        by_origin: dict[str, dict[int, list[float]]] = {}
+        for f in flights:
+            by_origin.setdefault(f["ORIGIN_AIRPORT"], {}).setdefault(f["SCHEDULED_DEPARTURE"] // 100, []).append(f["probability"])
+        busiest = sorted(by_origin, key=lambda a: -sum(map(len, by_origin[a].values())))[:8]
+        return [{"airport": a, "values": [round(sum(v) / len(v), 4) if (v := by_origin[a].get(h)) else None
+                                          for h in HEATMAP_HOURS]} for a in busiest]
+
+
+_processed = ROOT / "data" / "processed"
+scorer = (ModelScorer(_processed) if (_processed / "scored_flights.parquet").exists() and not os.environ.get("DELAY_AHEAD_SAMPLE")
+          else SampleScorer())
+REPLAY_DATE = scorer.today  # "today" in the demo

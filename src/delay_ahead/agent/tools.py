@@ -10,10 +10,10 @@ from datetime import date
 
 from delay_ahead.api import aggregations as service
 from delay_ahead.api.reference import AIRPORTS, THRESHOLD_DEFINITION
+from delay_ahead.api.scoring import scorer
 from delay_ahead.inference.actions import TIERS, gate_actions, planner_actions
 from delay_ahead.inference.explain import DAYS
 
-DATASET_YEAR = 2015
 
 
 def actions_for(tier: str, role: str) -> list[str]:
@@ -31,17 +31,19 @@ def _time_of_day(hhmm: int) -> str:
 
 
 def _out_of_range(kind: str, on: date) -> dict | None:
-    if on.year != DATASET_YEAR:
+    if not scorer.valid(on):
+        dates = scorer.dates()
+        span = f"{dates[0]} to {dates[-1]}" if dates else "2015"
         return {"kind": kind, "found": False, "date": on.isoformat(),
-                "message": f"The dataset only covers {DATASET_YEAR}, so there are no flights on {on.isoformat()}."}
+                "message": f"The schedule only covers {span}, so there are no flights on {on.isoformat()}."}
     return None
 
 
-def find_flight(airline: str, flight_number: str | int) -> dict | None:
-    """A flight from the schedule by airline code and number (e.g. "AA", "1482")."""
+def find_flight(airline: str, flight_number: str | int, on: date) -> dict | None:
+    """A flight on one date by airline code and number (e.g. "AA", "1482"); the first leg if it flies several."""
     airline, number = airline.upper(), int(flight_number)
-    return next((f for f in service.load_flights()
-                 if f["AIRLINE"] == airline and f["FLIGHT_NUMBER"] == number), None)
+    legs = [f for f in service.load_flights(on) if f["AIRLINE"] == airline and f["FLIGHT_NUMBER"] == number]
+    return min(legs, key=lambda f: f["SCHEDULED_DEPARTURE"], default=None)
 
 
 def flight_labels(airline: str | None = None, limit: int = 3) -> list[str]:
@@ -59,7 +61,7 @@ def get_flight_risk(airline: str, flight_number: str | int, on: date, role: str)
     """Risk, top reasons and fixed actions for one flight on one date."""
     if err := _out_of_range("flight_risk", on):
         return err
-    flight = find_flight(airline, flight_number)
+    flight = find_flight(airline, flight_number, on)
     if flight is None:
         return {"kind": "flight_risk", "found": False, "date": on.isoformat(),
                 "message": f"{airline.upper()} {flight_number} is not in the schedule.",
@@ -101,7 +103,7 @@ def get_airport_summary(airport: str | None, on: date, role: str) -> dict:
     if not rows:
         return {"kind": "airport_summary", "found": False, "scope": scope, "date": on.isoformat(),
                 "message": f"No departures from {scope} in the schedule.",
-                "airports_with_departures": sorted({f["ORIGIN_AIRPORT"] for f in service.load_flights()})}
+                "airports_with_departures": sorted({f["ORIGIN_AIRPORT"] for f in service.load_flights(on)})}
 
     counts = {t: sum(r["risk_tier"] == t for r in rows) for t in TIERS}
 

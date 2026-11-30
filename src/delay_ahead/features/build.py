@@ -32,7 +32,8 @@ def _hhmm_to_minutes(col: str) -> pl.Expr:
 
 def holiday_table(dates: pl.Series) -> pl.DataFrame:
     days = pd.to_datetime(dates.to_pandas())
-    hol = USFederalHolidayCalendar().holidays(days.min() - pd.Timedelta(days=60), days.max() + pd.Timedelta(days=60))
+    # 120 days: the longest gap between federal holidays is Presidents' Day to Memorial Day (~100 days)
+    hol = USFederalHolidayCalendar().holidays(days.min() - pd.Timedelta(days=120), days.max() + pd.Timedelta(days=120))
     to_next = [min((h - d).days for h in hol if h >= d) for d in days]
     since = [min((d - h).days for h in hol if h <= d) for d in days]
     return pl.DataFrame({"DATE": dates, "DAYS_TO_HOLIDAY": to_next, "DAYS_SINCE_HOLIDAY": since}).with_columns(

@@ -20,7 +20,8 @@ from openai import APIConnectionError, NotFoundError, OpenAI, OpenAIError
 from delay_ahead.agent import prompts
 from delay_ahead.agent.tools import flight_labels, get_airport_summary, get_flight_risk
 from delay_ahead.api.assistant import guardrail
-from delay_ahead.api.reference import AIRLINES, AIRPORTS, REPLAY_DATE
+from delay_ahead.api.reference import AIRLINES, AIRPORTS
+from delay_ahead.api.scoring import REPLAY_DATE
 from delay_ahead.config import agent_config
 
 INTENTS = ("flight_risk", "airport_summary", "general")
@@ -123,7 +124,7 @@ class DelayAheadAgent:
         # max_retries=0 so an offline Ollama fails fast instead of retrying
         self.client = client or OpenAI(base_url=self.cfg["base_url"], api_key=self.cfg["api_key"],
                                        timeout=60, max_retries=0)
-        self.today = today or REPLAY_DATE  # "Today" in the demo is a 2015 replay date
+        self.today = today or REPLAY_DATE  # "Today" in the demo is a replay date
         self.reset()
 
     # Public methods ---------------------------------------------------------------

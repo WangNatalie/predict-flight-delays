@@ -34,6 +34,10 @@ risk_bands:
   medium: 0.15
   high: 0.29
 
+demo:
+  # "Today" in the app when it serves batch-scored flights (first scored date if not scored)
+  today: 2025-12-01
+
 api:
   host: 0.0.0.0
   port: 8000

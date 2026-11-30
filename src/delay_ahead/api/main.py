@@ -12,20 +12,21 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from delay_ahead.api import aggregations, assistant
-from delay_ahead.api.reference import AIRLINES, AIRPORTS, GATE_SCOPE, REPLAY_DATE, REPLAY_TIME, THRESHOLD_DEFINITION
+from delay_ahead.api.reference import AIRLINES, AIRPORTS, GATE_SCOPE, REPLAY_TIME, THRESHOLD_DEFINITION
 from delay_ahead.api.schemas import AssistantReply, AssistantRequest, PredictRequest, Tier
-from delay_ahead.api.scoring import scorer
+from delay_ahead.api.scoring import REPLAY_DATE, scorer
 from delay_ahead.inference.actions import risk_bands
 
 app = FastAPI(title="Delay Ahead API", version="0.1.0",
-              description="Flight delay risk from 2015 DOT schedule data. Serves sample flights until batch scoring is wired in.")
+              description="Flight delay risk from schedule data, with a model trained on 2015 DOT flights.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
                    allow_methods=["*"], allow_headers=["*"])
 
 
-def in_2015(d: date) -> date:
-    if d.year != 2015:
-        raise HTTPException(422, "The dataset only covers 2015.")
+def in_range(d: date) -> date:
+    if not scorer.valid(d):
+        dates = scorer.dates()
+        raise HTTPException(422, f"No flights on {d}. " + (f"Pick a date from {dates[0]} to {dates[-1]}." if dates else "Pick a date in 2015."))
     return d
 
 
@@ -45,8 +46,10 @@ def health() -> dict:
 def meta() -> dict:
     flights = aggregations.load_flights()
     used = {f["ORIGIN_AIRPORT"] for f in flights} | {f["DESTINATION_AIRPORT"] for f in flights}
+    airlines = {f["AIRLINE"] for f in flights}
     return {
-        "airlines": [{"code": k, "name": v[0], "short": v[1]} for k, v in sorted(AIRLINES.items(), key=lambda kv: kv[1][1])],
+        "airlines": [{"code": k, "name": AIRLINES[k][0], "short": AIRLINES[k][1]} for k in sorted(airlines, key=lambda k: AIRLINES[k][1])],
+        "dates": scorer.dates(),
         "airports": [{"code": k, "name": AIRPORTS[k]} for k in sorted(used, key=lambda k: AIRPORTS[k])],
         "thresholds": risk_bands(), "threshold_definition": THRESHOLD_DEFINITION,
         "replay": {"date": REPLAY_DATE.isoformat(), "time": REPLAY_TIME},
@@ -63,7 +66,7 @@ def dashboard_summary(date_: date = Query(REPLAY_DATE, alias="date"), airline: O
                       airport: Optional[str] = None, origin: Optional[str] = None,
                       hour: Optional[int] = Query(None, ge=0, le=23)) -> dict:
     """KPI strip, tier counts, riskiest hour and the airport-by-hour heatmap."""
-    return aggregations.dashboard_summary(in_2015(date_), airline, airport, hour, origin)
+    return aggregations.dashboard_summary(in_range(date_), airline, airport, hour, origin)
 
 
 @app.get("/api/v1/flights")
@@ -73,7 +76,7 @@ def flights(date_: date = Query(REPLAY_DATE, alias="date"), airline: Optional[st
             q: Optional[str] = None, sort: Literal["probability", "departure", "flight"] = "probability",
             order: Literal["asc", "desc"] = "desc", limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0)) -> dict:
     """Scored flights for the planner table and the gate agent watchlist."""
-    rows = aggregations.filter_flights(in_2015(date_), airline, airport, origin, hour, dep_from, dep_to, risk_tier, q)
+    rows = aggregations.filter_flights(in_range(date_), airline, airport, origin, hour, dep_from, dep_to, risk_tier, q)
     rows.sort(key=aggregations.SORT_KEYS[sort], reverse=order == "desc")
     return {"total": len(rows), "items": rows[offset:offset + limit]}
 
@@ -81,7 +84,7 @@ def flights(date_: date = Query(REPLAY_DATE, alias="date"), airline: Optional[st
 @app.get("/api/v1/flights/{flight_id}/alert")
 def flight_alert(flight_id: str, date_: date = Query(REPLAY_DATE, alias="date")) -> dict:
     """One flight: risk, top 3 plain-English drivers, every contribution, and both playbooks."""
-    return aggregations.alert(flight_or_404(flight_id), in_2015(date_))
+    return aggregations.alert(flight_or_404(flight_id), in_range(date_))
 
 
 @app.post("/api/v1/predict")
@@ -89,10 +92,10 @@ def predict(req: PredictRequest) -> dict:
     """What-if simulator: re-score a flight with a new date, departure time or trip number."""
     if req.scheduled_departure is not None and req.scheduled_departure % 100 >= 60:
         raise HTTPException(422, "scheduled_departure must be HHMM")
-    return aggregations.predict(flight_or_404(req.flight_id), in_2015(req.date), req.scheduled_departure, req.leg_of_day)
+    return aggregations.predict(flight_or_404(req.flight_id), in_range(req.date), req.scheduled_departure, req.leg_of_day)
 
 
 @app.post("/api/v1/assistant", response_model=AssistantReply)
 def ask(req: AssistantRequest) -> dict:
     """Guardrailed assistant: answers only from the model output for one flight."""
-    return assistant.reply(req.role, req.message, in_2015(req.date), req.flight_id)
+    return assistant.reply(req.role, req.message, in_range(req.date), req.flight_id)

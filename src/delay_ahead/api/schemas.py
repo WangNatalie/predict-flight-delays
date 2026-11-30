@@ -6,14 +6,14 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from delay_ahead.api.reference import REPLAY_DATE
+from delay_ahead.api.scoring import REPLAY_DATE
 
 Tier = Literal["Low", "Medium", "High"]
 
 
 class PredictRequest(BaseModel):
     flight_id: str = Field(..., examples=["AA1482"])
-    date: dt.date = Field(REPLAY_DATE, examples=["2015-12-18"])
+    date: dt.date = Field(REPLAY_DATE, examples=[REPLAY_DATE.isoformat()])
     scheduled_departure: Optional[int] = Field(None, ge=0, le=2359, description="HHMM, as in flights.csv", examples=[800])
     leg_of_day: Optional[int] = Field(None, ge=1, le=8, examples=[2])
 
