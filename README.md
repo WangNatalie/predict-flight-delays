@@ -4,8 +4,10 @@ Delay Ahead predicts the risk that a scheduled U.S. domestic flight arrives **15
 
 One shared model serves two views in one web app:
 
-- **Operations Planner** (desktop): filters, KPI cards, a risk heatmap (airport × hour), a flight table, and a what-if simulator.
-- **Gate Agent** (mobile): a flight watchlist and an alert card with the risk tier, the reasons, and the action list.
+- **Operations Planner** (desktop): day picker, KPI cards with actions (including a step-by-step review of high-risk flights), a clickable risk heatmap (airport × hour), a sortable flight list with a detail drawer, and a what-if simulator.
+- **Gate Agent** (desktop): a departures watchlist with high-risk flights pinned, and an alert card with the risk tier, the reasons, and the action checklist.
+
+Switch roles from the profile button in the bottom-left of the sidebar. A guardrailed assistant pop-up explains a flight's score or drafts a passenger announcement.
 
 Full requirements: [`delay_ahead_prd.md`](delay_ahead_prd.md). Training plan: [`docs/training_plan.md`](docs/training_plan.md).
 
@@ -23,9 +25,12 @@ Dataset: [2015 Flight Delays and Cancellations](https://www.kaggle.com/datasets/
 ┌──────────────────────── online ──────────────────────────────────┐
  FastAPI (src/delay_ahead/api, /api/v1)  ←── HTTP ──  Next.js (frontend/)
    POST /predict                    live score, what-if simulator    /planner
-   GET  /dashboard/summary          KPIs + heatmap                   /gate
+   GET  /dashboard/summary          KPIs + heatmap                   /planner/what-if
+                                                                     /gate
    GET  /flights                    flight table + watchlist
-   GET  /flights/{id}/alert         gate agent alert card
+   GET  /flights/{id}/alert         flight drawer + gate agent alert card
+   GET  /meta                       airlines, airports, risk bands, demo date
+   POST /assistant                  guardrailed assistant (no minutes, no rebooking)
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -52,9 +57,9 @@ predict-flight-delays/
 │   └── api/                    FastAPI app, schemas, dashboard aggregations
 ├── frontend/                   Next.js + Tailwind web app
 │   └── src/
-│       ├── app/                / (role switcher), /planner, /gate
-│       ├── components/         planner/ and gate/ view components
-│       └── lib/api.ts          API base URL
+│       ├── app/                /planner, /planner/what-if, /gate (/ redirects to /planner)
+│       ├── components/         AppShell (sidebar, role switch, assistant), planner/, gate/
+│       └── lib/                api.ts (client + base URL), types.ts, format.ts
 └── tests/
 ```
 
@@ -90,6 +95,16 @@ cd frontend && npm run dev                       # Web app on http://localhost:3
 ```
 
 Run tests with `pytest`.
+
+## Web app: sample scorer until batch scoring is done
+
+Until steps 7 (`batch_score`) and the live model in the API are wired in, the API serves **66 sample flights** (all 14 airlines, real routes, `flights.csv` column names) from `src/delay_ahead/api/sample_data/` through `SampleScorer` in `src/delay_ahead/api/scoring.py`. Its probabilities are scaled to the real model's calibrated range, and the risk tiers come from `risk_bands` in `models/final/config.yaml` (Low < 0.15 ≤ Medium < 0.29 ≤ High).
+
+To switch to the real model:
+1. Write `ModelScorer` in `api/scoring.py` with the same `explain(flight, on, dep_minutes=None, leg=None)` and `heatmap(on)` methods. `explain` loads `models/final`, builds the feature row (with the what-if overrides), returns the calibrated probability and SHAP contributions grouped into the keys in `inference/explain.py` (`COLUMNS`). Then set `scorer = ModelScorer()`.
+2. Point `load_flights()` in `api/aggregations.py` at the batch-scored Parquet/SQLite file.
+
+The demo "today" is Thu 17 Dec 2015, 16:40 (`api/reference.py`). The DOT data has no gate numbers, so the gate view lists one airline's departures from one airport (American at O'Hare).
 
 ## Cleanup
 

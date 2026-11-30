@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "jupyter", "matplotlib"]
+dev = ["pytest", "httpx", "jupyter", "matplotlib"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -27,3 +27,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+delay_ahead = ["api/sample_data/*.json"]

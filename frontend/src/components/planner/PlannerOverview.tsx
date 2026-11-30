@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { api, useApi } from "@/lib/api";
+import { dateLong, dateShort, hourRange, scrollToId } from "@/lib/format";
+import type { Tier } from "@/lib/types";
+import { useApp } from "../AppShell";
+import DayPicker from "./DayPicker";
+import FilterBar, { type Filters } from "./FilterBar";
+import FlightDrawer from "./FlightDrawer";
+import FlightTable, { type Sort } from "./FlightTable";
+import KpiStrip from "./KpiStrip";
+import RiskHeatmap from "./RiskHeatmap";
+
+const NO_FILTERS: Filters = { airline: "All", airport: "All", hour: null, tier: "All", q: "" };
+
+/** Operations planner overview: day picker, KPIs, heatmap, flight list, flight drawer and review mode. */
+export default function PlannerOverview() {
+  const { meta, setPanelOpen, setContextFlight, openAssistant, openWhatIf } = useApp();
+  const [date, setDate] = useState(meta.replay.date);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [sort, setSort] = useState<Sort>("probability");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
+  const [flightId, setFlightId] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
+
+  const { airline, airport, hour, tier, q } = filters;
+  const base = { date, airline, airport, hour };
+  const summary = useApi(() => api.summary(base), JSON.stringify(base));
+  const listParams = { ...base, risk_tier: tier === "All" ? undefined : tier, q, sort, order };
+  const list = useApi(() => api.flights(listParams), JSON.stringify(listParams));
+  const highParams = { ...base, risk_tier: "High" as Tier, sort: "probability" as Sort, order: "desc" as const };
+  const highs = useApi(() => api.flights(highParams), JSON.stringify(highParams));
+  const alert = useApi(() => api.alert(flightId!, date), `${flightId}|${date}`, !!flightId);
+
+  useEffect(() => { setPanelOpen(!!flightId); setContextFlight(flightId, date); }, [flightId, date, setPanelOpen, setContextFlight]);
+  useEffect(() => () => setPanelOpen(false), [setPanelOpen]);
+
+  const s = summary.data;
+  const queue = highs.data?.items ?? [];
+  const nHigh = s?.high_risk_count ?? 0;
+  const reviewedCount = queue.filter((f) => reviewed[f.id]).length;
+  const qi = queue.findIndex((f) => f.id === flightId);
+  const patch = (p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p }));
+  const clearAll = () => setFilters(NO_FILTERS);
+  const closeDrawer = () => { setFlightId(null); setReviewing(false); };
+  const goQueue = (i: number) => { if (queue.length) setFlightId(queue[(i + queue.length) % queue.length].id); };
+
+  const chips: { label: string; clear: () => void }[] = [];
+  if (airline !== "All") chips.push({ label: `Airline: ${meta.airlines.find((a) => a.code === airline)?.short}`, clear: () => patch({ airline: "All" }) });
+  if (airport !== "All") chips.push({ label: `Airport: ${meta.airports.find((a) => a.code === airport)?.name}`, clear: () => patch({ airport: "All" }) });
+  if (hour !== null) chips.push({ label: `Departs ${hourRange(hour)}`, clear: () => patch({ hour: null }) });
+  if (tier !== "All") chips.push({ label: `${tier} risk only`, clear: () => patch({ tier: "All" }) });
+  if (q) chips.push({ label: `Search: ${q}`, clear: () => patch({ q: "" }) });
+
+  const headline = !s ? "Loading…" : s.total_flights === 0 ? "No flights match these filters"
+    : nHigh === 0 ? "No flights look likely to run late" : `${nHigh} ${nHigh === 1 ? "flight is" : "flights are"} likely to run late`;
+
+  return (
+    <>
+      <div className="row wrap" style={{ justifyContent: "space-between", gap: "10px 16px" }}>
+        <div className="eyebrow">{dateLong(date)} · replaying 2015 DOT flight data · all 14 airlines</div>
+        <DayPicker date={date} onChange={(d) => { setDate(d); closeDrawer(); }} />
+      </div>
+      <h1 className="title">{headline}</h1>
+      {s && <p className="lede">Out of {s.total_flights} flights on {dateShort(date).slice(0, -5)}. Delays are most likely around {hourRange(s.peak.hour)} at {s.peak.airport_name}.</p>}
+      {(summary.error || list.error) && <div className="error">Can&apos;t reach the API ({summary.error || list.error}).</div>}
+
+      <KpiStrip summary={s} reviewedCount={reviewedCount} canReview={queue.length > 0}
+        onSeeAll={() => { clearAll(); scrollToId("flights"); }}
+        onReview={() => { const first = queue.find((f) => !reviewed[f.id]) ?? queue[0]; patch({ tier: "High" }); setReviewing(true); setFlightId(first.id); }}
+        onRiskiestFirst={() => { setSort("probability"); setOrder("desc"); scrollToId("flights"); scrollToId("flight-list", "top"); }}
+        onPeak={() => { if (s) { patch({ airport: s.peak.airport, hour: s.peak.hour, tier: "All" }); scrollToId("flights"); } }} />
+
+      {s && (
+        <RiskHeatmap summary={s} thresholds={meta.thresholds} airport={airport} hour={hour}
+          onPick={(ap, h) => { patch({ airport: ap, hour: h, tier: "All" }); scrollToId("flights"); }}
+          onClear={() => patch({ airport: "All", hour: null })} />
+      )}
+
+      <section id="flights" className="card" style={{ marginTop: 12, overflow: "hidden", scrollMarginTop: 16 }}>
+        <FilterBar meta={meta} summary={s} total={list.data?.total ?? 0} filters={filters} chips={chips} onChange={patch} onClearAll={clearAll} />
+        <FlightTable rows={list.data?.items ?? null} activeId={flightId} reviewed={reviewed} sort={sort} order={order}
+          onSort={(k, first) => { if (sort === k) setOrder(order === "asc" ? "desc" : "asc"); else { setSort(k); setOrder(first); } }}
+          onOpen={(id) => { setReviewing(false); setFlightId(id); }} onClearFilters={clearAll} />
+      </section>
+
+      {flightId && alert.data && alert.data.id === flightId && (
+        <FlightDrawer
+          key={flightId}
+          alert={alert.data}
+          review={reviewing && qi >= 0 ? {
+            position: qi + 1, count: queue.length, reviewedCount,
+            onPrev: () => goQueue(qi - 1), onNext: () => goQueue(qi + 1),
+            onMarkNext: () => {
+              setReviewed({ ...reviewed, [flightId]: true });
+              if (qi >= queue.length - 1) closeDrawer(); else setFlightId(queue[qi + 1].id);
+            },
+          } : null}
+          onClose={closeDrawer}
+          onAsk={openAssistant}
+          onTryTime={() => openWhatIf({ flightId, date, departure: alert.data!.scheduled_departure, leg: alert.data!.leg_of_day })}
+        />
+      )}
+    </>
+  );
+}
