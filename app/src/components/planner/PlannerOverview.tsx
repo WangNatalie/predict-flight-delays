@@ -61,18 +61,18 @@ export default function PlannerOverview() {
   return (
     <>
       <div className="row wrap" style={{ justifyContent: "space-between", gap: "10px 16px" }}>
-        <div className="eyebrow">{dateLong(date)} · replaying 2015 DOT flight data · all 14 airlines</div>
-        <DayPicker date={date} onChange={(d) => { setDate(d); setReviewed({}); closeDrawer(); }} />
+        <div className="eyebrow">{dateLong(date)} · replaying BTS flight data · {meta.airlines.length === 1 ? `${meta.airlines[0].short} network` : `all ${meta.airlines.length} airlines`}</div>
+        <DayPicker date={date} dates={meta.dates} onChange={(d) => { setDate(d); setReviewed({}); closeDrawer(); }} />
       </div>
       <h1 className="title">{headline}</h1>
-      {s && <p className="lede">Out of {s.total_flights} flights on {dateShort(date).slice(0, -5)}. Delays are most likely around {hourRange(s.peak.hour)} at {s.peak.airport_name}.</p>}
+      {s?.peak && <p className="lede">Out of {s.total_flights} flights on {dateShort(date).slice(0, -5)}. Delays are most likely around {hourRange(s.peak.hour)} at {s.peak.airport_name}.</p>}
       {(summary.error || list.error) && <div className="error">Can&apos;t reach the API ({summary.error || list.error}).</div>}
 
       <KpiStrip summary={s} reviewedCount={reviewedCount} canReview={queue.length > 0}
         onSeeAll={() => { clearAll(); scrollToId("flights"); }}
         onReview={() => { const first = queue.find((f) => !reviewed[f.id]) ?? queue[0]; patch({ tier: "High" }); setReviewing(true); setFlightId(first.id); }}
         onRiskiestFirst={() => { setSort("probability"); setOrder("desc"); scrollToId("flights"); scrollToId("flight-list", "top"); }}
-        onPeak={() => { if (s) { patch({ airport: "All", origin: s.peak.airport, hour: s.peak.hour, tier: "All" }); scrollToId("flights"); } }} />
+        onPeak={() => { if (s?.peak) { patch({ airport: "All", origin: s.peak.airport, hour: s.peak.hour, tier: "All" }); scrollToId("flights"); } }} />
 
       {s && (
         <RiskHeatmap summary={s} thresholds={meta.thresholds} airport={origin} hour={hour}

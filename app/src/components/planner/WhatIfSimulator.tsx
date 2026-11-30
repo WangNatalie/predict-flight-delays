@@ -24,7 +24,7 @@ const CHANGED_KEYS: Record<string, (p: Prediction, ref: { date: string }) => boo
 
 export default function WhatIfSimulator() {
   const { meta, seed, setContextFlight } = useApp();
-  const [flightId, setFlightId] = useState(seed?.flightId ?? 'AA1482');
+  const [flightId, setFlightId] = useState(seed?.flightId ?? meta.flights[0].id);
   const [date, setDate] = useState(seed?.date ?? meta.replay.date);
   const [mins, setMins] = useState(seed ? toMinutes(seed.departure) : 480);
   const [leg, setLeg] = useState(seed?.leg ?? 4);
@@ -68,8 +68,8 @@ export default function WhatIfSimulator() {
   const wi = weekdayIndex(date);
   const week = useMemo(() => DAYS.map((name, i) => {
     const d = addDays(date, i - wi);
-    return { iso: d, label: name.slice(0, 3), sub: `${parseDate(d).getDate()} ${MONTHS[parseDate(d).getMonth()].slice(0, 3)}`, on: i === wi, ok: in2015(d) };
-  }), [date, wi]);
+    return { iso: d, label: name.slice(0, 3), sub: `${parseDate(d).getDate()} ${MONTHS[parseDate(d).getMonth()].slice(0, 3)}`, on: i === wi, ok: meta.dates ? meta.dates.includes(d) : in2015(d) };
+  }), [date, wi, meta.dates]);
 
   const p0 = pred?.scheduled.delay_probability ?? 0, p1 = pred?.prediction.delay_probability ?? 0;
   const delta = Math.round(p1 * 100) - Math.round(p0 * 100);
@@ -85,7 +85,7 @@ export default function WhatIfSimulator() {
 
   return (
     <>
-      <div className="eyebrow">Planner tool · replaying 2015 DOT flight data</div>
+      <div className="eyebrow">Planner tool · replaying BTS flight data</div>
       <h1 className="title">What-if simulator</h1>
       <p className="lede">Change a flight&apos;s schedule inputs and the model re-scores it. Only schedule fields can change; route, airline and distance stay fixed because they define the flight.</p>
       {error && <div className="error">Can&apos;t reach the API ({error}).</div>}
@@ -113,8 +113,9 @@ export default function WhatIfSimulator() {
               <div className="info-tile"><span className="sub">Distance · flight time</span><b style={{ fontWeight: 500 }}>{flight.distance} mi · {duration(flight.scheduled_time)}</b></div>
             </div>
           )}
-          <label className="field">Date <span className="sub">Any day in 2015. Sets MONTH, DAY and DAY_OF_WEEK.</span>
-            <input type="date" min="2015-01-01" max="2015-12-31" value={date} onChange={(e) => e.target.value && in2015(e.target.value) && setDate(e.target.value)} />
+          <label className="field">Date <span className="sub">Any day in the schedule. Sets MONTH, DAY and DAY_OF_WEEK.</span>
+            <input type="date" min={meta.dates?.[0] ?? "2015-01-01"} max={meta.dates?.at(-1) ?? "2015-12-31"} value={date}
+              onChange={(e) => e.target.value && (meta.dates ? meta.dates.includes(e.target.value) : in2015(e.target.value)) && setDate(e.target.value)} />
           </label>
           <div>
             <div className="field" style={{ marginBottom: 6 }}>Same week, another day</div>

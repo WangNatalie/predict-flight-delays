@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { Role } from "@/lib/types";
+import { useApp } from "./AppShell";
 import { IconBars, IconClock, IconPlane, IconSidebar } from "./Icons";
 import RoleSwitcher from "./RoleSwitcher";
 
@@ -27,6 +28,8 @@ interface Props {
 /** Sticky sidebar. The collapse button stays in the same spot whether open or closed. */
 export default function Sidebar({ role, pathname, collapsed, menuOpen, onToggle, onToggleMenu, onNavigate, onSwitchRole }: Props) {
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  const { airlines } = useApp().meta;
+  const airline = airlines.length === 1 ? `${airlines[0].name.replace(/ Inc\.$/, "")} ` : "";
   return (
     <aside className={`side${collapsed ? " collapsed" : ""}`} aria-label="Navigation">
       <div className="side-top">
@@ -53,7 +56,7 @@ export default function Sidebar({ role, pathname, collapsed, menuOpen, onToggle,
 
       {!collapsed && (
         <p className="side-note">
-          Scores come from 2015 US DOT flight records for all 14 airlines in the data. They show the chance of arriving 15+ minutes late. Weather isn&apos;t included.
+          Scores show the chance of a flight arriving 15+ minutes late based on its schedule and past {airline}delay patterns.
         </p>
       )}
 

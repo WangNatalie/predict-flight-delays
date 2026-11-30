@@ -59,7 +59,9 @@ def reason(feature: str, value: float, flight: dict, on: date, dep_hhmm: int | N
         return "The plane's 2nd trip today"
     if feature == "ROUTE_RATE":
         rate = flight["ROUTE_DELAY_RATE"]
-        return f"This route is often late ({round(rate * 100)}% of flights)" if rate >= 0.28 else "This route is usually on time"
+        if rate >= 0.28:
+            return f"This route is often late ({round(rate * 100)}% of flights)"
+        return f"Delays are common at {AIRPORTS.get(org, org)} or {AIRPORTS.get(dst, dst)}" if value > 0 else "This route is usually on time"
     if feature == "AIRLINE":
         short = AIRLINES[flight["AIRLINE"]][1]
         if value > 0:
@@ -103,4 +105,5 @@ def top_drivers(all_drivers: list[dict], tier: str, n: int = 3) -> list[dict]:
     """Top reasons: what pushes risk up for Medium/High, what keeps it down for Low."""
     up = [d for d in all_drivers if d["impact"] > 0]
     down = [d for d in all_drivers if d["impact"] < 0]
-    return ((down + up) if tier == "Low" else (up + down))[:n]
+    zero = [d for d in all_drivers if d["impact"] == 0]
+    return ((down + up) if tier == "Low" else (up + down))[:n] + zero[:max(0, n - len(up) - len(down))]

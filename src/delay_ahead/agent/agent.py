@@ -1,4 +1,4 @@
-"""Delay Ahead chatbot agent: guardrail -> route -> act -> respond, with a local Ollama LLM.
+"""Delay Ahead chatbot agent: guardrail -> route -> act -> respond, with an LLM on Groq's API.
 
     agent = DelayAheadAgent("gate")          # or "planner"
     agent.chat("Is AA 1482 going to be late tomorrow?")
@@ -12,15 +12,18 @@ from __future__ import annotations
 
 import calendar
 import json
+import os
 import re
 from datetime import date, timedelta
 
-from openai import APIConnectionError, NotFoundError, OpenAI, OpenAIError
+from openai import APIConnectionError, AuthenticationError, BadRequestError, NotFoundError, OpenAI, OpenAIError
 
 from delay_ahead.agent import prompts
 from delay_ahead.agent.tools import flight_labels, get_airport_summary, get_flight_risk
+from delay_ahead.api.aggregations import get_flight
 from delay_ahead.api.assistant import guardrail
-from delay_ahead.api.reference import AIRLINES, AIRPORTS, REPLAY_DATE
+from delay_ahead.api.reference import AIRLINES, AIRPORTS
+from delay_ahead.api.scoring import REPLAY_DATE
 from delay_ahead.config import agent_config
 
 INTENTS = ("flight_risk", "airport_summary", "general")
@@ -114,22 +117,50 @@ def parse_date_text(text: str | None, today: date) -> date | None:
     return None
 
 
+def status() -> dict:
+    """Whether the chat can use the LLM: checks the key and the model with a free model-list call."""
+    cfg = agent_config()
+    if not api_key():
+        return {"mode": "rules", "reason": f"{cfg['api_key_env']} is not set (in the shell or .env)"}
+    try:
+        models = {m.id for m in DelayAheadAgent().client.models.list().data}
+    except OpenAIError as e:
+        return {"mode": "rules", "reason": f"{type(e).__name__}: {e}"[:300]}
+    if cfg["model"] not in models:
+        return {"mode": "rules", "reason": f"Model {cfg['model']} is not available with this key"}
+    return {"mode": "ai", "model": cfg["model"]}
+
+
+def api_key() -> str | None:
+    """The LLM API key, from the environment variable named in the agent settings (never from a file)."""
+    return os.environ.get(agent_config()["api_key_env"])
+
+
 # --- The agent ---------------------------------------------------------------------
 class DelayAheadAgent:
     def __init__(self, role: str | None = None, client: OpenAI | None = None,
                  today: date | None = None):
         self.cfg = agent_config()
         self.role = self._check_role(role or self.cfg["default_role"])
-        # max_retries=0 so an offline Ollama fails fast instead of retrying
-        self.client = client or OpenAI(base_url=self.cfg["base_url"], api_key=self.cfg["api_key"],
-                                       timeout=60, max_retries=0)
-        self.today = today or REPLAY_DATE  # "Today" in the demo is a 2015 replay date
+        # max_retries=0 so an unreachable API fails fast and the web app falls back to rule-based replies
+        self.client = client or OpenAI(base_url=self.cfg["base_url"], api_key=api_key() or "missing",
+                                       timeout=30, max_retries=0)
+        self.today = today or REPLAY_DATE  # "Today" in the demo is a replay date
         self.reset()
 
     # Public methods ---------------------------------------------------------------
     def set_role(self, role: str) -> None:
         """Switch between gate and planner. Memory is kept; reply style and actions change."""
         self.role = self._check_role(role)
+
+    def focus(self, flight_id: str | None, on: date) -> None:
+        """Make the flight open in the web app the subject of questions like "why is this flagged?"."""
+        self.today = on
+        f = get_flight(flight_id) if flight_id else None
+        if f and (self.last_query or {}).get("flight_id") != flight_id:
+            self.last_query = {"kind": "flight_risk", "airline": f["AIRLINE"], "flight_number": str(f["FLIGHT_NUMBER"]),
+                               "date": on, "flight_id": flight_id}
+            self.last_result = None
 
     def reset(self) -> None:
         """Forget the conversation and the remembered flight/result."""
@@ -146,7 +177,7 @@ class DelayAheadAgent:
         if blocked := guardrail(message):
             return self._out(blocked, "general", None, refused=True)
 
-        # Step 1: Route (LLM JSON, backed up by regex; regex only if Ollama is down)
+        # Step 1: Route (LLM JSON, backed up by regex; regex only if the LLM is unreachable)
         error: OpenAIError | None = None
         try:
             llm_route = self._route_with_llm(message)
@@ -171,17 +202,17 @@ class DelayAheadAgent:
         # Fixed actions are appended by code, never written by the LLM
         if data and data.get("found") and not explain:
             reply = f"{reply}\n\n{self._actions_text(data)}"
-        return self._out(reply, intent, data)
+        return self._out(reply, intent, data, error=error)
 
     # Step 1: Route ------------------------------------------------------------------
     def _route_with_llm(self, message: str) -> dict:
-        resp = self.client.chat.completions.create(
-            model=self.cfg["model"],
-            messages=prompts.router_messages(message),
-            response_format={"type": "json_object"},
-            temperature=self.cfg["router_temperature"],
-            max_tokens=120,
-        )
+        args = dict(model=self.cfg["model"], messages=prompts.router_messages(message),
+                    temperature=self.cfg["router_temperature"], max_tokens=120)
+        try:
+            resp = self.client.chat.completions.create(**args, response_format={"type": "json_object"})
+        except BadRequestError:
+            # JSON mode is not supported by every model; the parser below also reads JSON from plain text
+            resp = self.client.chat.completions.create(**args)
         text = resp.choices[0].message.content or ""
         try:
             out = json.loads(text)
@@ -239,6 +270,10 @@ class DelayAheadAgent:
         if followup:
             intent = last["kind"]
         day = day or (last["date"] if last and no_new_subject else self.today)
+        # With a flight open in the app, a question without a subject is about that flight
+        if (intent == "general" and no_new_subject and last and last.get("flight_id")
+                and not (explain and self.last_result)):
+            intent = "flight_risk"
 
         if intent == "flight_risk":
             airline, number = route["airline"], route["flight_number"]
@@ -248,14 +283,15 @@ class DelayAheadAgent:
                                 "message": f"{code} is not an airline code in the schedule. "
                                            "Use a code like AA (American) or DL (Delta).",
                                 "suggested_flights": flight_labels()}, False
+            flight_id = None
             if not number and last and last["kind"] == "flight_risk":
-                airline, number = last["airline"], last["flight_number"]
+                airline, number, flight_id = last["airline"], last["flight_number"], last.get("flight_id")
             if not number:
                 return intent, {"kind": "flight_risk", "found": False,
                                 "message": "No flight number given. Ask for the airline code and number, e.g. AA 1482.",
                                 "suggested_flights": flight_labels()}, False
-            data = get_flight_risk(airline, number, day, self.role)
-            self.last_query = {"kind": intent, "airline": airline, "flight_number": number, "date": day}
+            data = get_flight_risk(airline, number, day, self.role, flight_id)
+            self.last_query = {"kind": intent, "airline": airline, "flight_number": number, "date": day, "flight_id": flight_id}
 
         elif intent == "airport_summary":
             airport = route["airport"]
@@ -297,7 +333,11 @@ class DelayAheadAgent:
             temperature=self.cfg["responder_temperature"],
             max_tokens=self.cfg["max_reply_tokens"],
         )
-        return (resp.choices[0].message.content or "").strip() or "Sorry, I could not write a reply."
+        reply = (resp.choices[0].message.content or "").strip()
+        if not reply:
+            # E.g. a reasoning model that used the whole token limit; treated like an API error
+            raise OpenAIError(f"The AI model returned an empty reply (finish_reason={getattr(resp.choices[0], 'finish_reason', None)}).")
+        return reply
 
     def _remember(self, message: str, reply: str) -> None:
         """Keep only the last few turns so the small model stays focused."""
@@ -306,8 +346,9 @@ class DelayAheadAgent:
 
     # Helpers --------------------------------------------------------------------------
     @staticmethod
-    def _out(reply: str, intent: str, data: dict | None, refused: bool = False) -> dict:
-        return {"reply": reply, "intent": intent, "data": data, "refused": refused}
+    def _out(reply: str, intent: str, data: dict | None, refused: bool = False, error: OpenAIError | None = None) -> dict:
+        return {"reply": reply, "intent": intent, "data": data, "refused": refused,
+                "offline": error is not None, "error": f"{type(error).__name__}: {error}" if error else None}
 
     def _actions_text(self, data: dict) -> str:
         if data["kind"] == "flight_risk":
@@ -324,10 +365,11 @@ class DelayAheadAgent:
 
     def _offline_reply(self, error: OpenAIError, data: dict | None) -> str:
         if isinstance(error, APIConnectionError):
-            msg = (f"I can't reach the AI model right now. Is Ollama running at {self.cfg['base_url']}? "
-                   "Start it with `ollama serve`.")
+            msg = f"I can't reach the AI model at {self.cfg['base_url']} right now. Check the internet connection."
+        elif isinstance(error, AuthenticationError):
+            msg = f"The AI model rejected the API key. Set a valid key in the {self.cfg['api_key_env']} environment variable."
         elif isinstance(error, NotFoundError):
-            msg = f"The model {self.cfg['model']} is not installed. Run `ollama pull {self.cfg['model']}`."
+            msg = f"The model {self.cfg['model']} does not exist. Check `model` in the agent settings."
         else:
             msg = f"The AI model returned an error ({type(error).__name__}). Please try again."
         summary = _plain_summary(data)

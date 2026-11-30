@@ -21,7 +21,7 @@ export default function KpiStrip({ summary: s, reviewedCount, canReview, onSeeAl
       <div className="kpi">
         <div style={{ color: "var(--muted)" }}>Scheduled flights</div>
         <div className="kpi-value">{s?.total_flights ?? "—"}</div>
-        <span className="badge">{s?.airlines_count ?? 0} airlines</span>
+        <span className="badge">{s?.airlines_count ?? 0} {s?.airlines_count === 1 ? "airline" : "airlines"}</span>
         <button type="button" className="pill-btn" onClick={onSeeAll}>See all flights →</button>
       </div>
       <div className="kpi">
@@ -38,9 +38,9 @@ export default function KpiStrip({ summary: s, reviewedCount, canReview, onSeeAl
       </div>
       <div className="kpi" style={{ boxShadow: "none" }}>
         <div style={{ color: "var(--muted)" }}>Riskiest hour</div>
-        <div className="kpi-value">{s ? hourRange(s.peak.hour) : "—"}</div>
-        <span className="badge high">{s?.peak.airport_name} · {pct(s?.peak.delay_probability)} average</span>
-        <button type="button" className="pill-btn" onClick={onPeak}>Show those flights →</button>
+        <div className="kpi-value">{s?.peak ? hourRange(s.peak.hour) : "—"}</div>
+        <span className="badge high">{s?.peak ? `${s.peak.airport_name} · ${pct(s.peak.delay_probability)} average` : "No flights"}</span>
+        <button type="button" className="pill-btn" disabled={!s?.peak} onClick={onPeak}>Show those flights →</button>
       </div>
     </section>
   );

@@ -27,7 +27,7 @@ def test_saturday_is_calmer():
 
 
 def test_tier_shares_look_like_the_real_model():
-    s = client.get("/api/v1/dashboard/summary").json()
+    s = client.get("/api/v1/dashboard/summary", params={"date": "2015-12-17"}).json()
     assert s["total_flights"] == 66 and s["airlines_count"] == 14
     assert 0.05 <= s["high_risk_share"] <= 0.15  # real model: High is the top ~10%
     assert len(s["heatmap"]["rows"]) == 8 and len(s["heatmap"]["hours"]) == 19

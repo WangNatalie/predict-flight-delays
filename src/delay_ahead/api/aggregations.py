@@ -1,31 +1,21 @@
 """Builds API responses: scored flight lists, the flight alert, /dashboard/summary KPIs and the
-airport-by-hour risk matrix, and what-if re-scoring for /predict.
-
-Flights come from `sample_data/sample_flights.json` until batch scoring writes the real
-held-out flights (same flights.csv column names). Swap `load_flights()` to read that file.
+airport-by-hour risk matrix, and what-if re-scoring for /predict. Flights come from `scoring.scorer`.
 """
 from __future__ import annotations
 
-import json
 from datetime import date
-from functools import lru_cache
-from pathlib import Path
 
 from delay_ahead.api.reference import AIRLINES, AIRPORTS, HEATMAP_HOURS, THRESHOLD_DEFINITION
-from delay_ahead.api.scoring import hhmm_to_minutes, minutes_to_hhmm, scorer
+from delay_ahead.api.scoring import REPLAY_DATE, hhmm_to_minutes, minutes_to_hhmm, scorer
 from delay_ahead.inference import explain
 from delay_ahead.inference.actions import gate_actions, planner_actions, risk_tier
 
-SAMPLE_FILE = Path(__file__).parent / "sample_data" / "sample_flights.json"
-
-
-@lru_cache
-def load_flights() -> list[dict]:
-    return json.loads(SAMPLE_FILE.read_text())
+def load_flights(on: date = REPLAY_DATE) -> list[dict]:
+    return scorer.flights(on)
 
 
 def get_flight(flight_id: str) -> dict | None:
-    return next((f for f in load_flights() if f["id"] == flight_id), None)
+    return scorer.flight(flight_id)
 
 
 def hhmm_label(hhmm: int) -> str:
@@ -73,7 +63,7 @@ def filter_flights(on: date, airline: str | None = None, airport: str | None = N
                    tier: str | None = None, q: str | None = None) -> list[dict]:
     rows = []
     terms = [t for t in (q or "").lower().replace("→", " ").replace("-", " ").split() if t]
-    for f in load_flights():
+    for f in load_flights(on):
         dep = f["SCHEDULED_DEPARTURE"]
         if airline and f["AIRLINE"] != airline:
             continue
@@ -114,7 +104,8 @@ def dashboard_summary(on: date, airline: str | None, airport: str | None, hour: 
     heat = scorer.heatmap(on)
     # If the planner filtered to a heatmap airport, the riskiest hour is for that airport only.
     peak_rows = [r for r in heat if r["airport"] in (origin, airport)] or heat
-    peak = max(((r["airport"], h, v) for r in peak_rows for h, v in zip(HEATMAP_HOURS, r["values"])), key=lambda t: t[2])
+    peak = max(((r["airport"], h, v) for r in peak_rows for h, v in zip(HEATMAP_HOURS, r["values"]) if v is not None),
+               key=lambda t: t[2], default=None)
     return {
         "date": on.isoformat(),
         "total_flights": n,
@@ -124,14 +115,14 @@ def dashboard_summary(on: date, airline: str | None, airport: str | None, hour: 
         "avg_delay_probability": round(sum(r["delay_probability"] for r in rows) / n, 4) if n else None,
         "avg_route_delay_rate": round(sum(r["route_delay_rate"] for r in rows) / n, 4) if n else None,
         "tier_counts": {t: sum(1 for r in rows if r["risk_tier"] == t) for t in ("Low", "Medium", "High")},
-        "peak": {"airport": peak[0], "airport_name": AIRPORTS[peak[0]], "hour": peak[1], "delay_probability": peak[2]},
+        "peak": peak and {"airport": peak[0], "airport_name": AIRPORTS[peak[0]], "hour": peak[1], "delay_probability": peak[2]},
         "heatmap": {"hours": HEATMAP_HOURS, "rows": [{**r, "airport_name": AIRPORTS[r["airport"]]} for r in heat]},
     }
 
 
 def predict(f: dict, on: date, dep_hhmm: int | None, leg: int | None) -> dict:
     """What-if scoring: the scheduled flight vs. the same flight with new inputs."""
-    ref = scorer.reference_date
+    ref = f.get("DATE", REPLAY_DATE)
     dep0 = hhmm_to_minutes(f["SCHEDULED_DEPARTURE"])
     dep_min = hhmm_to_minutes(dep_hhmm) if dep_hhmm is not None else dep0
     leg = leg if leg is not None else f["LEG_OF_DAY"]

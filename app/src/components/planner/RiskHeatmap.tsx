@@ -40,7 +40,9 @@ export default function RiskHeatmap({ summary: s, thresholds, airport, hour, onP
             return [
               <span key={r.airport} className={`heat-label${dim ? " dim" : ""}`}>{r.airport_name} · {r.airport}</span>,
               ...r.values.map((v, i) => {
-                const h = s.heatmap.hours[i], t = tierOf(v, thresholds), c = TIER_COLORS[t];
+                const h = s.heatmap.hours[i];
+                if (v === null) return <span key={`${r.airport}${h}`} className={`heat-cell${dim ? " dim" : ""}`} title={`${r.airport_name}, ${hourRange(h)}: no departures`} />;
+                const t = tierOf(v, thresholds), c = TIER_COLORS[t];
                 const on = airport === r.airport && hour === h;
                 const tip = `${r.airport_name}, ${hourRange(h)}: ${pct(v)} average chance of delay, ${t} risk. ${on ? "Click again to show all flights." : "Show these flights."}`;
                 return (

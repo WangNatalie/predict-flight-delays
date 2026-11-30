@@ -29,7 +29,7 @@ export default function GateView() {
 
   return (
     <>
-      <div className="eyebrow">{dateShort(date)} · {meta.replay.time} · replaying 2015 DOT flight data</div>
+      <div className="eyebrow">{dateShort(date)} · {meta.replay.time} · replaying BTS flight data</div>
       <h1 className="title">American departures at O&apos;Hare</h1>
       <p className="lede">{total} departures in the next 4 hours. {highCount} need attention and are listed first.</p>
       {list.error && <div className="error">Can&apos;t reach the API ({list.error}).</div>}

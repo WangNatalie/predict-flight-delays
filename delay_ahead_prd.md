@@ -113,12 +113,17 @@ To guarantee the model only uses information available *before* departure, all p
 
 | Endpoint | Method | Purpose | Key Payload / Response |
 |---|---|---|---|
-| `/api/v1/predict` | `POST` | Live risk scoring for the Planner "What-If" Simulator or single flight lookup | **In:** Airline, Origin, Dest, Date, Scheduled Departure/Arrival, Distance. **Out:** `probability`, `risk_tier`, `top_drivers[]`, `recommended_actions[]`. |
+| `/api/v1/predict` | `POST` | Live risk scoring for the Planner "What-If" Simulator: re-score one scheduled flight with changed schedule inputs | **In:** `flight_id` (a flight in the schedule, e.g. `AA1594-ORD-20251201`), `date`, optional `scheduled_departure` (HHMM) and `leg_of_day`. Airline, route and distance come from the flight, because they define it. **Out:** `prediction` (`delay_probability`, `risk_tier`), `scheduled` (the unchanged flight, for comparison), `top_drivers[]`, `recommended_actions[]`, `contributions[]`, `hourly_curve[]`, `best_nearby`. |
 | `/api/v1/dashboard/summary` | `GET` | Powers Operations Planner KPI strip and heatmap | **Query Params:** `month`, `airline`, `origin`, `risk_tier`. **Out:** Aggregated KPIs, airport-by-hour risk matrix, top risky routes. |
 | `/api/v1/flights` | `GET` | Powers Planner flight table and Gate Agent watchlist | **Query Params:** `origin`, `date`, `flight_number`, `risk_tier`, `limit`. **Out:** Paginated list of scored flights. |
 | `/api/v1/flights/{flight_id}/alert` | `GET` | Powers Gate Agent mobile detail card | **Out:** Flight metadata, risk badge, top 3 plain-English SHAP drivers, prescriptive action checklist. |
 
-**Sample `/api/v1/predict` JSON Response:**
+**Sample `/api/v1/predict` request** (move AA 1594 ORD→LGA from 16:45 to 08:00):
+```json
+{ "flight_id": "AA1594-ORD-20251201", "date": "2025-12-01", "scheduled_departure": 800 }
+```
+
+**Sample `/api/v1/predict` JSON Response** (main fields; the API also returns `scheduled`, `contributions`, `hourly_curve`, `best_nearby` and `model_input`):
 ```json
 {
   "flight_summary": {

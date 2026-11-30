@@ -1,8 +1,9 @@
 """Lookup tables and demo settings for the API. Airline names follow airlines.csv."""
-from datetime import date
+import csv
+
+from delay_ahead.config import ROOT
 
 THRESHOLD_DEFINITION = "Arrival delay >= 15 minutes"
-REPLAY_DATE = date(2015, 12, 17)  # "today" in the demo (a Thursday)
 REPLAY_TIME = "16:40"
 # The DOT data has no gate numbers, so the gate agent sees one airline at one origin airport.
 GATE_SCOPE = {"airline": "AA", "origin": "ORD", "dep_from": 1640, "dep_to": 2040}
@@ -29,6 +30,12 @@ AIRPORTS = {
     "SBA": "Santa Barbara", "SLC": "Salt Lake City", "BOI": "Boise", "COS": "Colorado Springs",
 }
 
-# Busiest airports shown on the planner heatmap.
+# Other airports get their city name from airports.csv when the data is downloaded
+_AIRPORTS_CSV = ROOT / "data" / "raw" / "airports.csv"
+if _AIRPORTS_CSV.exists():
+    with open(_AIRPORTS_CSV) as f:
+        AIRPORTS = {r["IATA_CODE"]: r["CITY"] for r in csv.DictReader(f)} | AIRPORTS
+
+# Busiest airports shown on the sample planner heatmap.
 HEATMAP_AIRPORTS = ["ORD", "ATL", "LGA", "EWR", "DFW", "DEN", "SFO", "LAX"]
 HEATMAP_HOURS = list(range(5, 24))

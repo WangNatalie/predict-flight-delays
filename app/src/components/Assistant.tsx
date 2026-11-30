@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import type { Role } from '@/lib/types';
 import { IconClose, IconSpark, IconUp } from './Icons';
 
-interface Msg { from: 'me' | 'bot'; text: string; draft?: string | null; refused?: boolean }
+interface Msg { from: 'me' | 'bot'; text: string; draft?: string | null; refused?: boolean; fallback?: string | null }
 
 interface Props {
   role: Role;
@@ -30,6 +30,7 @@ export default function Assistant({ role, open, flightId, date, rightOffset, onT
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [session] = useState(() => crypto.randomUUID());
   const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setMsgs([]); }, [flightId, role]);
@@ -41,8 +42,8 @@ export default function Assistant({ role, open, flightId, date, rightOffset, onT
     setText('');
     setBusy(true);
     try {
-      const r = await api.assistant({ role, message, flight_id: flightId, date });
-      setMsgs((m) => [...m, { from: 'bot', text: r.reply, draft: r.draft, refused: r.refused }]);
+      const r = await api.assistant({ role, message, flight_id: flightId, date, session_id: session });
+      setMsgs((m) => [...m, { from: 'bot', text: r.reply, draft: r.draft, refused: r.refused, fallback: r.fallback_reason }]);
     } catch (e) {
       setMsgs((m) => [...m, { from: 'bot', text: `Couldn't reach the assistant (${(e as Error).message}).`, refused: true }]);
     } finally {
@@ -58,7 +59,7 @@ export default function Assistant({ role, open, flightId, date, rightOffset, onT
             <span className="avatar" style={{ width: 34, height: 34, background: '#E6E8FF' }} aria-hidden="true"><IconSpark size={16} color="#3B44B8" /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="strong">Delay assistant</div>
-              <div className="sub" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{flightId ? `About ${flightId.replace(/^([A-Z0-9]{2})/, '$1 ')}` : 'Open a flight to ask about it'}</div>
+              <div className="sub" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{flightId ? `About ${flightId.split('-')[0].replace(/^([A-Z0-9]{2})/, '$1 ')}` : 'Open a flight to ask about it'}</div>
             </div>
             <button type="button" className="icon-btn ghost" style={{ width: 36, height: 36 }} onClick={onToggle} aria-label="Close assistant"><IconClose /></button>
           </div>
@@ -80,6 +81,7 @@ export default function Assistant({ role, open, flightId, date, rightOffset, onT
                       <span className="sub" style={{ fontSize: 11, marginBottom: 2 }}>Announcement to read out</span>{m.draft}
                     </div>
                   )}
+                  {m.fallback && <span className="sub" style={{ display: 'block', fontSize: 11, marginTop: 6 }}>Basic answer: {m.fallback.toLowerCase()}, so the AI assistant is off.</span>}
                 </div>
               ))}
             {busy && <div className="bubble-bot note">Thinking…</div>}

@@ -25,12 +25,12 @@ export default function FilterBar({ meta, summary: s, total, filters: f, chips, 
           <input type="search" aria-label="Search by flight number or airport" placeholder="Search flight or airport" value={f.q}
             onChange={(e) => onChange({ q: e.target.value })} />
         </label>
-        <label className="select-label">Airline
+        {meta.airlines.length > 1 && <label className="select-label">Airline
           <select className="select" value={f.airline} onChange={(e) => onChange({ airline: e.target.value })}>
-            <option value="All">All 14 airlines</option>
+            <option value="All">All {meta.airlines.length} airlines</option>
             {meta.airlines.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.short}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="select-label">Airport
           <select className="select" value={f.airport} onChange={(e) => onChange({ airport: e.target.value })}>
             <option value="All">All airports</option>

@@ -11,6 +11,8 @@ export interface Meta {
   replay: { date: string; time: string };
   gate_scope: { airline: string; origin: string; dep_from: number; dep_to: number };
   flights: { id: string; label: string; airline: string }[];
+  /** Dates with scored flights; null means any 2015 date (sample data). */
+  dates: string[] | null;
 }
 
 export interface FlightRow {
@@ -68,8 +70,8 @@ export interface Summary {
   avg_delay_probability: number | null;
   avg_route_delay_rate: number | null;
   tier_counts: Record<Tier, number>;
-  peak: { airport: string; airport_name: string; hour: number; delay_probability: number };
-  heatmap: { hours: number[]; rows: { airport: string; airport_name: string; values: number[] }[] };
+  peak: { airport: string; airport_name: string; hour: number; delay_probability: number } | null;
+  heatmap: { hours: number[]; rows: { airport: string; airport_name: string; values: (number | null)[] }[] };
 }
 
 export interface Prediction {
@@ -89,6 +91,9 @@ export interface AssistantReply {
   reply: string;
   refused: boolean;
   draft: string | null;
+  source: 'ai' | 'rules';
+  /** Set when the AI could not answer and the rule-based assistant did */
+  fallback_reason: string | null;
 }
 
 export interface FlightFilters {

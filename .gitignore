@@ -14,3 +14,6 @@ models/*
 
 docs/*
 !models/final/
+
+# Local secrets (GROQ_API_KEY)
+.env

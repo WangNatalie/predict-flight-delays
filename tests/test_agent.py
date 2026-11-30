@@ -1,4 +1,4 @@
-"""Tests for the chatbot agent. A fake LLM client is used, so Ollama is not needed."""
+"""Tests for the chatbot agent. A fake LLM client is used, so no API key or network is needed."""
 import json
 from datetime import date
 from types import SimpleNamespace
@@ -11,9 +11,8 @@ from delay_ahead.agent.agent import parse_date_text, regex_route
 from delay_ahead.agent.prompts import tool_result_message
 from delay_ahead.agent.tools import get_airport_summary, get_flight_risk
 from delay_ahead.api import aggregations
-from delay_ahead.api.reference import REPLAY_DATE
 
-TODAY = REPLAY_DATE  # Thursday 2015-12-17
+TODAY = date(2015, 12, 17)  # A Thursday
 
 
 class FakeClient:
@@ -137,11 +136,11 @@ def test_airport_summary_role_actions():
     assert "Actions for" in out["reply"]
 
 
-def test_offline_ollama():
-    # A real client pointed at a closed port behaves like a stopped Ollama
+def test_unreachable_llm():
+    # A real client pointed at a closed port behaves like an unreachable API
     dead = OpenAI(base_url="http://127.0.0.1:9/v1", api_key="x", max_retries=0, timeout=2)
     out = DelayAheadAgent(client=dead, today=TODAY).chat("Is AA 1482 late?")
-    assert "Ollama" in out["reply"]
+    assert "can't reach the AI model" in out["reply"]
     assert out["data"]["found"] is True  # The regex router still finds the flight
 
 
@@ -194,3 +193,47 @@ def test_router_non_object_json(content):
         content=content if "response_format" in kw else "OK"))])
     client.chat = SimpleNamespace(completions=SimpleNamespace(create=client._create))
     assert DelayAheadAgent(client=client, today=TODAY).chat("Is AA 1482 late?")["data"]["found"] is True
+
+
+# --- Web app connection ------------------------------------------------------------
+def test_focus_uses_the_open_flight():
+    client = FakeClient({"intent": "general"})
+    agent = DelayAheadAgent("gate", client=client, today=TODAY)
+    agent.focus("UA905", TODAY)
+    out = agent.chat("Why is this flagged?")
+    assert out["data"]["flight"]["id"] == "UA905" and "Actions:" not in out["reply"]
+    out = agent.chat("Is it going to be late?")
+    assert out["intent"] == "flight_risk" and out["data"]["flight"]["id"] == "UA905"
+
+
+def test_assistant_endpoint_uses_agent_and_falls_back(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from delay_ahead.api import main
+    client = TestClient(main.app)
+    body = {"role": "planner", "message": "Why is this flagged?", "flight_id": "AA1482", "date": "2015-12-17", "session_id": "t1"}
+    assert "AA 1482" in client.post("/api/v1/assistant", json=body).json()["reply"]  # No API key: rule-based
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    main._agents["t1"] = DelayAheadAgent("planner", client=FakeClient({"intent": "general"}, reply="From the AI"), today=TODAY)
+    assert client.post("/api/v1/assistant", json=body).json()["reply"] == "From the AI"
+    # An unreachable API: the rule-based reply is used
+    dead = OpenAI(base_url="http://127.0.0.1:9/v1", api_key="x", max_retries=0, timeout=2)
+    main._agents["t2"] = DelayAheadAgent("planner", client=dead, today=TODAY)
+    r = client.post("/api/v1/assistant", json={**body, "session_id": "t2"}).json()
+    assert "AA 1482" in r["reply"] and "can't reach" not in r["reply"]
+
+
+def test_empty_llm_reply_counts_as_offline():
+    out = DelayAheadAgent("gate", client=FakeClient({"intent": "general"}, reply=""), today=TODAY).chat("Is AA 1482 late?")
+    assert out["offline"] is True and out["data"]["found"] is True
+
+
+def test_fallback_is_labeled_and_health_reports_it():
+    from fastapi.testclient import TestClient
+
+    from delay_ahead.api import main
+    client = TestClient(main.app)
+    r = client.post("/api/v1/assistant", json={"role": "planner", "message": "Why?", "flight_id": "AA1482",
+                                               "date": "2015-12-17", "session_id": "t3"}).json()
+    assert r["source"] == "rules" and r["fallback_reason"] == "No API key is set"
+    assert client.get("/api/v1/health").json()["assistant"]["mode"] == "rules"

@@ -29,7 +29,7 @@ export const api = {
     request<FlightAlert>(`/api/v1/flights/${encodeURIComponent(id)}/alert` + query({ date })),
   predict: (body: { flight_id: string; date: string; scheduled_departure?: number; leg_of_day?: number }) =>
     request<Prediction>("/api/v1/predict", { method: "POST", body: JSON.stringify(body) }),
-  assistant: (body: { role: Role; message: string; flight_id?: string | null; date: string }) =>
+  assistant: (body: { role: Role; message: string; flight_id?: string | null; date: string; session_id: string }) =>
     request<AssistantReply>("/api/v1/assistant", { method: "POST", body: JSON.stringify(body) }),
 };
 
