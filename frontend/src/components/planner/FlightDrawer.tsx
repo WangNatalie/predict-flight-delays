@@ -1,3 +1,119 @@
-export default function FlightDrawer() {
-  return <div>FlightDrawer</div>;
+"use client";
+
+import { useState } from 'react';
+import { TIER_COLORS, dateShort, duration, ordinal, pct, points } from '@/lib/format';
+import type { FlightAlert } from '@/lib/types';
+import { IconClose, IconLeft, IconRight } from '../Icons';
+import Reasons from '../Reasons';
+
+export interface ReviewState {
+  position: number; // 1-based
+  count: number;
+  reviewedCount: number;
+  onPrev: () => void;
+  onNext: () => void;
+  onMarkNext: () => void;
+}
+
+interface Props {
+  alert: FlightAlert;
+  review: ReviewState | null;
+  onClose: () => void;
+  onTryTime: () => void;
+  onAsk: () => void;
+}
+
+export default function FlightDrawer({ alert: a, review, onClose, onTryTime, onAsk }: Props) {
+  const [showFacts, setShowFacts] = useState(false);
+  const [showCalc, setShowCalc] = useState(false);
+  const c = TIER_COLORS[a.risk_tier];
+  const name = `${a.airline} ${a.flight_number}`;
+
+  return (
+    <>
+      <div className="scrim" aria-hidden="true" onClick={onClose} />
+      <aside className="panel" role="dialog" aria-label={`${name} details`}>
+        {review && (
+          <div className="review-bar">
+            <span style={{ flex: 1 }}><b>Reviewing high-risk flights</b> · {review.position} of {review.count} · {review.reviewedCount} reviewed</span>
+            <button type="button" onClick={review.onPrev} aria-label="Previous flight"><IconLeft color="#A3341F" /></button>
+            <button type="button" onClick={review.onNext} aria-label="Next flight"><IconRight color="#A3341F" /></button>
+          </div>
+        )}
+        <div className="panel-head">
+          <div>
+            <div className="note">{name} · {a.airline_name}</div>
+            <h2 className="panel-title">{a.origin_name} → {a.destination_name}</h2>
+            <div style={{ color: 'var(--muted)', marginTop: 2 }}>
+              {dateShort(a.date)} · departs {a.scheduled_departure_label} · lands {a.scheduled_arrival_label} local
+            </div>
+          </div>
+          <button type="button" className="icon-btn ghost" onClick={onClose} aria-label="Close flight details"><IconClose /></button>
+        </div>
+
+        <div className="banner" style={{ background: c.bg, color: c.fg }}>
+          <span className="banner-num">{pct(a.delay_probability)}</span>
+          <span style={{ flex: 1 }}><b style={{ display: 'block', fontSize: 15 }}>{a.risk_tier} risk</b>chance of arriving 15+ min late</span>
+          <span className="banner-side">Route usually<b>{pct(a.route_delay_rate)}</b></span>
+        </div>
+
+        <div className="panel-body">
+          <section>
+            <h3 className="h3">{a.risk_tier === 'Low' ? "Why it's low" : "Why it's flagged"}</h3>
+            <Reasons drivers={a.top_drivers} />
+          </section>
+          <section>
+            <h3 className="h3">Suggested actions</h3>
+            {a.planner_actions.map((t) => (
+              <label key={t} className="task"><input type="checkbox" /><span>{t}</span></label>
+            ))}
+          </section>
+          <section style={{ borderTop: '1px solid var(--line-2)', paddingTop: 6 }}>
+            <button type="button" className="link-btn" aria-expanded={showFacts} onClick={() => setShowFacts(!showFacts)}>
+              {showFacts ? 'Hide flight details' : 'More flight details'}
+            </button>
+            {showFacts && (
+              <div className="facts">
+                <div><span className="sub">Plane</span>{a.tail_number} · {ordinal(a.leg_of_day)} trip today</div>
+                <div><span className="sub">Flight time · distance</span>{duration(a.scheduled_time)} · {a.distance} mi</div>
+                <div><span className="sub">Airports</span>{a.origin} → {a.destination}</div>
+                <div><span className="sub">Airline</span>{a.airline_name}</div>
+              </div>
+            )}
+            <div />
+            <button type="button" className="link-btn" aria-expanded={showCalc} onClick={() => setShowCalc(!showCalc)}>
+              {showCalc ? 'Hide the calculation' : 'How was this calculated?'}
+            </button>
+            {showCalc && (
+              <>
+                <p className="note" style={{ fontSize: 12, margin: '4px 0 6px', lineHeight: 1.5 }}>
+                  The model starts from its baseline of {pct(a.base_rate)}, then adds or takes away points for each fact about this flight (SHAP values).
+                </p>
+                {a.contributions.map((d) => (
+                  <div key={d.feature} className="contrib">
+                    <span><span style={{ display: 'block' }}>{d.label}</span><span className="sub" style={{ fontSize: 11 }}>{d.column}</span></span>
+                    <span className="right" style={{ fontWeight: 600, color: d.impact > 0 ? '#A3341F' : d.impact < 0 ? '#1F6A43' : '#6B7080' }}>
+                      {points(d.impact)} pts
+                    </span>
+                  </div>
+                ))}
+              </>
+            )}
+          </section>
+        </div>
+
+        <div className="panel-foot">
+          {review && (
+            <button type="button" className="btn danger" onClick={review.onMarkNext}>
+              {review.position === review.count ? 'Mark reviewed and finish' : 'Mark reviewed, next flight →'}
+            </button>
+          )}
+          <div className="row">
+            <button type="button" className="btn" onClick={onTryTime}>Try a different time</button>
+            <button type="button" className="btn" onClick={onAsk}>Ask about this flight</button>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
 }

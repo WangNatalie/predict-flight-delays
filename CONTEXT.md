@@ -8,7 +8,7 @@ Predict if a flight arrives 15+ minutes late (`IS_DELAYED`, ~18.9% positive). Ou
 
 ## Key decisions
 - **Backend:** Python package `delay_ahead` (`src/` layout). Polars + Parquet for data. FastAPI under `/api/v1` with the 4 endpoints from PRD §4.4.
-- **Frontend:** Next.js 16 + Tailwind in `frontend/` (chosen over Streamlit on 2026-11-26). Routes: `/` role switcher, `/planner`, `/gate`. The gate view is max 430 px wide. Next.js 16 has breaking changes; read `frontend/node_modules/next/dist/docs/` before you write frontend code.
+- **Frontend:** Next.js 16 + Tailwind in `frontend/` (chosen over Streamlit on 2026-11-26). Routes: `/planner`, `/planner/what-if`, `/gate` (`/` redirects to `/planner`); roles switch from the sidebar profile button. Both views are desktop (decided 2026-11-29; gate agents work at podium computers), so the PRD's 375–430 px mobile requirement no longer applies. Next.js 16 has breaking changes; read `frontend/node_modules/next/dist/docs/` before you write frontend code.
 - **Serving data:** `inference/batch_score.py` scores held-out flights into Parquet/SQLite. The dashboard and flights endpoints read these files; only `/predict` runs the model live.
 - **Action playbook:** in the backend (`inference/actions.py`), because the API returns `recommended_actions`.
 - **Leakage rule:** Only pre-departure schedule data (PRD §4.2). Remove all post-flight columns plus `CANCELLED`, `DIVERTED`, `CANCELLATION_REASON` after the filter. Test in `tests/test_clean.py`.
@@ -35,7 +35,8 @@ Predict if a flight arrives 15+ minutes late (`IS_DELAYED`, ~18.9% positive). Ou
 - 2026-11-28: Test evaluation done one time (was `reports/final/metrics.json`, now copied to `reports/final-20261128-123533/`; 1.10M flights, 17.7% late). ROC-AUC / PR-AUC: LightGBM 0.663 / 0.288, logistic 0.643 / 0.267, route baseline 0.582 / 0.223. Tiers: High 4.6% of flights, 39.1% late, recall 10.2%; Low 42.6%, 10.1% late. Calibration holds on test. Weakest slices: December (0.630), AA (0.614). Do not tune on test after this.
 - 2026-11-28: **Final model is now `models/20261128-180629`** (26 features, holiday cap 7, congestion ratio + schedule padding), replacing run A. Test (`reports/final/metrics.json`): ROC-AUC 0.6675, PR-AUC 0.2908, Brier 0.1379. Tiers (High cutoff moved from 0.33 to 0.29 = top ~10%, user decision): test Low 39.7% at 9.5% late, Medium 50.9% at 20.8%, High 9.4% at 35.2% (recall 18.7%). Purged val 0.643, so the realistic range is 0.643–0.668. Model predicts too low above 0.3 on test (0.33 vs 0.37). Test weeks have now been used twice; no decision used test results.
 - 2026-11-28: Final model is copied to `models/final/` and committed (19 MB, plain git, no LFS; `.gitignore` excepts only this folder). Its `config.yaml` is the current config (High 0.29), not the run's copy (0.33). The app should load from `models/final/`. Move to a bucket or model registry if retraining becomes regular or the model passes ~50 MB.
-- **Next:** batch_score, explain, actions, API.
+- 2026-11-29: Web app built from the v7 design (`feature/delay-ahead-app`): Next.js screens for both roles, API routes in `api/` (+ `/meta`, `/assistant`), `inference/actions.py` playbooks, `inference/explain.py` plain-English reasons. The API runs on `SampleScorer` (66 sample flights, probabilities on the calibrated scale, tiers from `models/final/config.yaml`) until the real model is wired in.
+- **Next:** batch_score, `ModelScorer` in `api/scoring.py` (load `models/final`, SHAP grouped into `explain.COLUMNS`), point `aggregations.load_flights()` at the scored file.
 
 ## Open questions
 - Cancelled/diverted flights are removed (PRD agrees); document this in the report.
