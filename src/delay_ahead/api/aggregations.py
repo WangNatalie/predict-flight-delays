@@ -106,13 +106,14 @@ SORT_KEYS = {
 }
 
 
-def dashboard_summary(on: date, airline: str | None, airport: str | None, hour: int | None) -> dict:
-    rows = filter_flights(on, airline=airline, airport=airport, hour=hour)
+def dashboard_summary(on: date, airline: str | None, airport: str | None, hour: int | None,
+                      origin: str | None = None) -> dict:
+    rows = filter_flights(on, airline=airline, airport=airport, origin=origin, hour=hour)
     n = len(rows)
     high = [r for r in rows if r["risk_tier"] == "High"]
     heat = scorer.heatmap(on)
     # If the planner filtered to a heatmap airport, the riskiest hour is for that airport only.
-    peak_rows = [r for r in heat if r["airport"] == airport] or heat
+    peak_rows = [r for r in heat if r["airport"] in (origin, airport)] or heat
     peak = max(((r["airport"], h, v) for r in peak_rows for h, v in zip(HEATMAP_HOURS, r["values"])), key=lambda t: t[2])
     return {
         "date": on.isoformat(),
@@ -145,7 +146,7 @@ def predict(f: dict, on: date, dep_hhmm: int | None, leg: int | None) -> dict:
         p = scorer.explain(f, on, dep_minutes=h * 60 + dep_min % 60, leg=leg).probability
         curve.append({"hour": h, "delay_probability": p, "risk_tier": risk_tier(p)})
     lo, hi = max(5, dep0 // 60 - 4), min(23, dep0 // 60 + 4)
-    best = min((c for c in curve if lo <= c["hour"] <= hi), key=lambda c: c["delay_probability"])
+    best = min([c for c in curve if lo <= c["hour"] <= hi] or curve, key=lambda c: c["delay_probability"])
     al = AIRLINES[f["AIRLINE"]]
     return {
         "flight_summary": {"id": f["id"], "airline": f["AIRLINE"], "airline_short": al[1], "flight_number": f["FLIGHT_NUMBER"],

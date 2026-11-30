@@ -10,19 +10,22 @@ only context, and tell the model to answer from that context alone.
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from delay_ahead.api import aggregations as service
 
-REFUSE_MINUTES = ("minute", "how late", "exact time", "what time", "when will", "eta", "how long")
-REFUSE_ACTIONS = ("rebook", "book ", "seat", "cancel", "refund", "change the schedule", "reschedule", "move the flight")
+# Whole-word matches, so "eta" does not match "details" and "do" does not match "does"
+REFUSE_MINUTES = re.compile(r"\b(minutes?|how late|exact time|what time|when will|eta|how long)\b")
+REFUSE_ACTIONS = re.compile(r"\b(rebook\w*|book|booking|seats?|cancel\w*|refunds?|change the schedule|reschedul\w*|move the flight)\b")
+ACTION_WORDS = re.compile(r"\b(first|do|actions?|next)\b")
 
 
 def guardrail(message: str) -> str | None:
     m = message.lower()
-    if any(k in m for k in REFUSE_MINUTES):
+    if REFUSE_MINUTES.search(m):
         return "I can't predict exact minutes or times. The model only estimates the chance of arriving 15 or more minutes late."
-    if any(k in m for k in REFUSE_ACTIONS):
+    if REFUSE_ACTIONS.search(m):
         return "I can't make bookings or change schedules. Use the reservations or scheduling system. I can help you word a message."
     return None
 
@@ -50,7 +53,7 @@ def reply(role: str, message: str, on: date, flight_id: str | None) -> dict:
         draft = f"Good evening, passengers on {a['airline_short']} flight {a['flight_number']} to {a['destination_name']}. {body}"
         return {"reply": f"Here is a short announcement for {name}. It flags the risk without promising a delay.",
                 "refused": False, "draft": draft}
-    if any(k in m for k in ("first", "do", "action", "next")):
+    if ACTION_WORDS.search(m):
         steps = a["gate_actions"] if role == "gate" else a["planner_actions"]
         return {"reply": f"For a {a['risk_tier'].lower()}-risk flight, start with: " + "; ".join(s.lower() for s in steps) + ".",
                 "refused": False, "draft": None}

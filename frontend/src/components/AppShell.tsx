@@ -81,7 +81,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onSwitchRole={switchRole} />
         <main className="main">{children}</main>
         <Assistant role={role} open={askOpen}
-          flightId={pathname === "/planner/what-if" ? seed?.flightId ?? null : context.id}
+          flightId={context.id}
           date={context.date}
           rightOffset={panelOpen && pathname === "/planner" ? 494 : 28}
           onToggle={() => { setAskOpen(!askOpen); setMenuOpen(false); }} />

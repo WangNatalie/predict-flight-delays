@@ -3,7 +3,7 @@
 import type { Meta, Summary, Tier } from "@/lib/types";
 import { IconClose, IconSearch } from "../Icons";
 
-export interface Filters { airline: string; airport: string; hour: number | null; tier: Tier | "All"; q: string }
+export interface Filters { airline: string; airport: string; origin: string; hour: number | null; tier: Tier | "All"; q: string }
 
 interface Props {
   meta: Meta;

@@ -12,7 +12,7 @@ import FlightTable, { type Sort } from "./FlightTable";
 import KpiStrip from "./KpiStrip";
 import RiskHeatmap from "./RiskHeatmap";
 
-const NO_FILTERS: Filters = { airline: "All", airport: "All", hour: null, tier: "All", q: "" };
+const NO_FILTERS: Filters = { airline: "All", airport: "All", origin: "All", hour: null, tier: "All", q: "" };
 
 /** Operations planner overview: day picker, KPIs, heatmap, flight list, flight drawer and review mode. */
 export default function PlannerOverview() {
@@ -25,8 +25,8 @@ export default function PlannerOverview() {
   const [reviewing, setReviewing] = useState(false);
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
 
-  const { airline, airport, hour, tier, q } = filters;
-  const base = { date, airline, airport, hour };
+  const { airline, airport, origin, hour, tier, q } = filters;
+  const base = { date, airline, airport, origin, hour };
   const summary = useApi(() => api.summary(base), JSON.stringify(base));
   const listParams = { ...base, risk_tier: tier === "All" ? undefined : tier, q, sort, order };
   const list = useApi(() => api.flights(listParams), JSON.stringify(listParams));
@@ -50,6 +50,7 @@ export default function PlannerOverview() {
   const chips: { label: string; clear: () => void }[] = [];
   if (airline !== "All") chips.push({ label: `Airline: ${meta.airlines.find((a) => a.code === airline)?.short}`, clear: () => patch({ airline: "All" }) });
   if (airport !== "All") chips.push({ label: `Airport: ${meta.airports.find((a) => a.code === airport)?.name}`, clear: () => patch({ airport: "All" }) });
+  if (origin !== "All") chips.push({ label: `Departs from: ${meta.airports.find((a) => a.code === origin)?.name}`, clear: () => patch({ origin: "All" }) });
   if (hour !== null) chips.push({ label: `Departs ${hourRange(hour)}`, clear: () => patch({ hour: null }) });
   if (tier !== "All") chips.push({ label: `${tier} risk only`, clear: () => patch({ tier: "All" }) });
   if (q) chips.push({ label: `Search: ${q}`, clear: () => patch({ q: "" }) });
@@ -61,7 +62,7 @@ export default function PlannerOverview() {
     <>
       <div className="row wrap" style={{ justifyContent: "space-between", gap: "10px 16px" }}>
         <div className="eyebrow">{dateLong(date)} · replaying 2015 DOT flight data · all 14 airlines</div>
-        <DayPicker date={date} onChange={(d) => { setDate(d); closeDrawer(); }} />
+        <DayPicker date={date} onChange={(d) => { setDate(d); setReviewed({}); closeDrawer(); }} />
       </div>
       <h1 className="title">{headline}</h1>
       {s && <p className="lede">Out of {s.total_flights} flights on {dateShort(date).slice(0, -5)}. Delays are most likely around {hourRange(s.peak.hour)} at {s.peak.airport_name}.</p>}
@@ -71,12 +72,12 @@ export default function PlannerOverview() {
         onSeeAll={() => { clearAll(); scrollToId("flights"); }}
         onReview={() => { const first = queue.find((f) => !reviewed[f.id]) ?? queue[0]; patch({ tier: "High" }); setReviewing(true); setFlightId(first.id); }}
         onRiskiestFirst={() => { setSort("probability"); setOrder("desc"); scrollToId("flights"); scrollToId("flight-list", "top"); }}
-        onPeak={() => { if (s) { patch({ airport: s.peak.airport, hour: s.peak.hour, tier: "All" }); scrollToId("flights"); } }} />
+        onPeak={() => { if (s) { patch({ airport: "All", origin: s.peak.airport, hour: s.peak.hour, tier: "All" }); scrollToId("flights"); } }} />
 
       {s && (
-        <RiskHeatmap summary={s} thresholds={meta.thresholds} airport={airport} hour={hour}
-          onPick={(ap, h) => { patch({ airport: ap, hour: h, tier: "All" }); scrollToId("flights"); }}
-          onClear={() => patch({ airport: "All", hour: null })} />
+        <RiskHeatmap summary={s} thresholds={meta.thresholds} airport={origin} hour={hour}
+          onPick={(ap, h) => { patch({ airport: "All", origin: ap, hour: h, tier: "All" }); scrollToId("flights"); }}
+          onClear={() => patch({ origin: "All", hour: null })} />
       )}
 
       <section id="flights" className="card" style={{ marginTop: 12, overflow: "hidden", scrollMarginTop: 16 }}>

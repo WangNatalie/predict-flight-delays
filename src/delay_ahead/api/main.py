@@ -60,9 +60,10 @@ def meta() -> dict:
 
 @app.get("/api/v1/dashboard/summary")
 def dashboard_summary(date_: date = Query(REPLAY_DATE, alias="date"), airline: Optional[str] = None,
-                      airport: Optional[str] = None, hour: Optional[int] = Query(None, ge=0, le=23)) -> dict:
+                      airport: Optional[str] = None, origin: Optional[str] = None,
+                      hour: Optional[int] = Query(None, ge=0, le=23)) -> dict:
     """KPI strip, tier counts, riskiest hour and the airport-by-hour heatmap."""
-    return aggregations.dashboard_summary(in_2015(date_), airline, airport, hour)
+    return aggregations.dashboard_summary(in_2015(date_), airline, airport, hour, origin)
 
 
 @app.get("/api/v1/flights")

@@ -1,4 +1,4 @@
-// Shapes returned by the FastAPI backend (backend/app/main.py).
+// Shapes returned by the FastAPI backend (src/delay_ahead/api/main.py).
 
 export type Tier = 'Low' | 'Medium' | 'High';
 export type Role = 'planner' | 'gate';

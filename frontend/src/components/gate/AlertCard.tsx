@@ -18,7 +18,7 @@ export default function AlertCard({ alert: a, done, onToggleTask, onDraftAnnounc
   return (
     <section className="card gate-detail" aria-label="Selected flight">
       <div style={{ padding: "22px 24px 0" }}>
-        <div className="note">{a.airline_name} · AA {a.flight_number}</div>
+        <div className="note">{a.airline_name} · {a.airline} {a.flight_number}</div>
         <h2 className="panel-title" style={{ fontSize: 28 }}>{a.origin_name} → {a.destination_name}</h2>
         <div style={{ color: "var(--muted)", marginTop: 2 }}>
           {dateShort(a.date)} · departs {a.scheduled_departure_label} · lands {a.scheduled_arrival_label} local · plane {a.tail_number}, {ordinal(a.leg_of_day)} trip today

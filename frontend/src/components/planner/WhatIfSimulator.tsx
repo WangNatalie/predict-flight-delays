@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { DAYS, MONTHS, TIER_COLORS, addDays, dateShort, duration, in2015, minutesLabel, ordinal, parseDate, pct, points, toHHMM, toMinutes, weekdayIndex } from '@/lib/format';
 import { IconReset } from '../Icons';
@@ -23,7 +23,7 @@ const CHANGED_KEYS: Record<string, (p: Prediction, ref: { date: string }) => boo
 };
 
 export default function WhatIfSimulator() {
-  const { meta, seed } = useApp();
+  const { meta, seed, setContextFlight } = useApp();
   const [flightId, setFlightId] = useState(seed?.flightId ?? 'AA1482');
   const [date, setDate] = useState(seed?.date ?? meta.replay.date);
   const [mins, setMins] = useState(seed ? toMinutes(seed.departure) : 480);
@@ -32,25 +32,37 @@ export default function WhatIfSimulator() {
   const [pred, setPred] = useState<Prediction | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Load the flight's schedule; reset inputs when the flight changes (unless seeded).
+  const keepSeedInputs = useRef(!!seed);
+
+  // Load the flight's schedule and reset the inputs to it; the first seeded load keeps the seed's inputs.
   useEffect(() => {
-    api.alert(flightId, meta.replay.date).then(setFlight).catch((e: Error) => setError(e.message));
+    let stale = false;
+    api.alert(flightId, meta.replay.date).then((f) => {
+      if (stale) return;
+      setFlight(f);
+      if (keepSeedInputs.current) keepSeedInputs.current = false;
+      else { setMins(toMinutes(f.scheduled_departure)); setLeg(f.leg_of_day); setDate(meta.replay.date); }
+    }).catch((e: Error) => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
   }, [flightId, meta.replay.date]);
+
+  useEffect(() => { setContextFlight(flightId, date); }, [flightId, date, setContextFlight]);
+
+  const ready = flight?.id === flightId;
 
   // Re-score after a short pause so dragging the slider stays smooth.
   useEffect(() => {
+    if (!ready) return;
+    let stale = false;
     const t = window.setTimeout(() => {
       api.predict({ flight_id: flightId, date, scheduled_departure: toHHMM(mins), leg_of_day: leg })
-        .then((p) => { setPred(p); setError(null); })
-        .catch((e: Error) => setError(e.message));
+        .then((p) => { if (!stale) { setPred(p); setError(null); } })
+        .catch((e: Error) => { if (!stale) setError(e.message); });
     }, 120);
-    return () => window.clearTimeout(t);
-  }, [flightId, date, mins, leg]);
+    return () => { stale = true; window.clearTimeout(t); };
+  }, [ready, flightId, date, mins, leg]);
 
-  const pickFlight = (id: string) => {
-    setFlightId(id);
-    api.alert(id, meta.replay.date).then((f) => { setMins(toMinutes(f.scheduled_departure)); setLeg(f.leg_of_day); setDate(meta.replay.date); });
-  };
+  const pickFlight = (id: string) => { setFlight(null); setPred(null); setFlightId(id); };
   const reset = () => { if (flight) { setMins(toMinutes(flight.scheduled_departure)); setLeg(flight.leg_of_day); setDate(meta.replay.date); } };
 
   const wi = weekdayIndex(date);
