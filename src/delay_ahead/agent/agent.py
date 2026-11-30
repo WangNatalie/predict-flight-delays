@@ -26,7 +26,9 @@ from delay_ahead.config import agent_config
 INTENTS = ("flight_risk", "airport_summary", "general")
 
 # --- Regex backup for the router ------------------------------------------------
-_FLIGHT_RE = re.compile(rf"\b({'|'.join(AIRLINES)})\s*-?\s*(\d{{1,4}})\b", re.IGNORECASE)
+# Codes like AS, US, HA are also English words: with a space, match upper case only; "aa1482" may be lower case
+_FLIGHT_RE = re.compile(rf"\b({'|'.join(AIRLINES)})\s*-?\s*(\d{{1,4}})\b")
+_JOINED_FLIGHT_RE = re.compile(rf"\b({'|'.join(AIRLINES)})-?(\d{{1,4}})\b", re.IGNORECASE)
 # "Delta 2210", "American Eagle flight 3304": short names from reference.py, longest first
 _AIRLINE_NAMES = {short.lower(): code for code, (_, short) in AIRLINES.items()} | {"virgin": "VX"}
 _NAMED_FLIGHT_RE = re.compile(
@@ -49,7 +51,7 @@ def regex_route(message: str) -> dict:
     """Find a flight number and an airport with plain regex. "unknown_airline" is set when
     the message has a flight like "ZZ 9" whose airline code is not in the data."""
     out = {"airline": None, "flight_number": None, "airport": None, "unknown_airline": None}
-    m = _FLIGHT_RE.search(message) or _NAMED_FLIGHT_RE.search(message)
+    m = _FLIGHT_RE.search(message) or _JOINED_FLIGHT_RE.search(message) or _NAMED_FLIGHT_RE.search(message)
     if m:
         code = m.group(1)
         out["airline"] = _AIRLINE_NAMES.get(code.lower(), code.upper())
@@ -182,13 +184,14 @@ class DelayAheadAgent:
         )
         text = resp.choices[0].message.content or ""
         try:
-            return json.loads(text)
+            out = json.loads(text)
         except json.JSONDecodeError:
             m = re.search(r"\{.*\}", text, re.DOTALL)
             try:
-                return json.loads(m.group(0)) if m else {}
+                out = json.loads(m.group(0)) if m else {}
             except json.JSONDecodeError:
-                return {}
+                out = {}
+        return out if isinstance(out, dict) else {}
 
     @staticmethod
     def _merge_routes(llm: dict, message: str) -> dict:
@@ -199,13 +202,13 @@ class DelayAheadAgent:
         # Small models copy few-shot values: keep LLM values only if they appear in the message
         airline = str(llm.get("airline") or "").upper() or None
         number = re.sub(r"\D", "", str(llm.get("flight_number") or "")) or None
-        if not (airline in AIRLINES and number and number in message):
+        if not (airline in AIRLINES and number and re.search(rf"(?<!\d){number}(?!\d)", message)):
             airline, number = None, None
         if rx["flight_number"]:
             airline, number = rx["airline"], rx["flight_number"]
 
         airport = str(llm.get("airport") or "").upper() or None
-        if not (airport and len(airport) == 3 and airport.lower() in message.lower()):
+        if not (airport and len(airport) == 3 and re.search(rf"\b{re.escape(airport)}\b", message, re.IGNORECASE)):
             airport = None
         airport = rx["airport"] or airport
 
@@ -214,9 +217,11 @@ class DelayAheadAgent:
         elif intent == "general" and airport:
             intent = "airport_summary"
         date_text = llm.get("date_text")
+        if not (isinstance(date_text, str) and date_text.strip() and date_text.lower() in message.lower()):
+            date_text = None
         return {"intent": intent, "airline": airline, "flight_number": number,
                 "airport": airport, "unknown_airline": rx["unknown_airline"],
-                "date_text": date_text if isinstance(date_text, str) else None}
+                "date_text": date_text}
 
     # Step 2: Act ------------------------------------------------------------------
     def _act(self, route: dict, message: str) -> tuple[str, dict | None, bool]:
@@ -233,7 +238,7 @@ class DelayAheadAgent:
                     and (intent == "general" or bool(_FOLLOWUP_RE.match(message))))
         if followup:
             intent = last["kind"]
-        day = day or (last["date"] if last else self.today)
+        day = day or (last["date"] if last and no_new_subject else self.today)
 
         if intent == "flight_risk":
             airline, number = route["airline"], route["flight_number"]
@@ -265,8 +270,7 @@ class DelayAheadAgent:
                 return "general", self.last_result, True
             return "general", None, False
 
-        if data.get("found"):
-            self.last_result = data
+        self.last_result = data if data.get("found") else None
         return intent, data, explain
 
     # Step 3: Respond ----------------------------------------------------------------
@@ -298,7 +302,7 @@ class DelayAheadAgent:
     def _remember(self, message: str, reply: str) -> None:
         """Keep only the last few turns so the small model stays focused."""
         self.history += [{"role": "user", "content": message}, {"role": "assistant", "content": reply}]
-        self.history = self.history[-self.cfg["max_history_messages"]:]
+        self.history = self.history[max(len(self.history) - self.cfg["max_history_messages"], 0):]
 
     # Helpers --------------------------------------------------------------------------
     @staticmethod

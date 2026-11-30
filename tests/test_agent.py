@@ -157,3 +157,40 @@ def test_history_is_trimmed_and_reset():
 def test_bad_role():
     with pytest.raises(ValueError):
         DelayAheadAgent("pilot", client=FakeClient())
+
+
+# --- Review regressions -------------------------------------------------------------
+def test_common_words_are_not_flights_or_airports():
+    assert regex_route("Can you tell us 3 riskiest flights?")["flight_number"] is None
+    assert regex_route("Is it as bad as 2 days ago?")["flight_number"] is None
+    client = FakeClient({"intent": "general", "airport": "ORD", "date_text": "Dec 18"})
+    out = DelayAheadAgent(client=client, today=TODAY).chat("In what order should I check the gates?")
+    assert out["intent"] == "general" and out["data"] is None
+
+
+def test_copied_date_and_old_date_are_not_used():
+    client = FakeClient({"intent": "airport_summary", "airport": "ORD", "date_text": "Dec 24"})
+    agent = DelayAheadAgent(client=client, today=TODAY)
+    agent.chat("How does ORD look on Dec 24?")
+    client.route = {"intent": "flight_risk", "airline": "AA", "flight_number": "1482", "date_text": "Dec 18"}
+    out = agent.chat("Is AA 1482 late?")
+    assert out["data"]["flight"]["date"] == "2015-12-17"
+
+
+def test_why_after_not_found_does_not_explain_older_flight():
+    client = FakeClient({"intent": "flight_risk"})
+    agent = DelayAheadAgent(client=client, today=TODAY)
+    agent.chat("Is AA 1482 late?")
+    agent.chat("Is DL 9999 late?")
+    client.route = {"intent": "general"}
+    assert agent.chat("Why?")["data"] is None
+
+
+@pytest.mark.parametrize("content", ["[]", "null", '"general"'])
+def test_router_non_object_json(content):
+    client = FakeClient()
+    client.route = None
+    client._create = lambda **kw: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+        content=content if "response_format" in kw else "OK"))])
+    client.chat = SimpleNamespace(completions=SimpleNamespace(create=client._create))
+    assert DelayAheadAgent(client=client, today=TODAY).chat("Is AA 1482 late?")["data"]["found"] is True

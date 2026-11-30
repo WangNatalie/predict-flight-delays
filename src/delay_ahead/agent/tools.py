@@ -27,7 +27,7 @@ def _time_of_day(hhmm: int) -> str:
         return "morning"
     if 12 <= hour < 17:
         return "afternoon"
-    return "evening"
+    return "evening" if hour >= 17 else "night"
 
 
 def _out_of_range(kind: str, on: date) -> dict | None:
@@ -106,7 +106,7 @@ def get_airport_summary(airport: str | None, on: date, role: str) -> dict:
     counts = {t: sum(r["risk_tier"] == t for r in rows) for t in TIERS}
 
     # Average risk per time of day; precomputed so the small LLM never compares numbers
-    blocks: dict[str, list[float]] = {"morning": [], "afternoon": [], "evening": []}
+    blocks: dict[str, list[float]] = {"morning": [], "afternoon": [], "evening": [], "night": []}
     for r in rows:
         blocks[_time_of_day(r["scheduled_departure"])].append(r["delay_probability"])
     avg_by_time = {k: (round(sum(v) / len(v), 3) if v else None) for k, v in blocks.items()}
