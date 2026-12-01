@@ -84,6 +84,9 @@ class SampleScorer:
         p = min(0.8, max(0.02, self.base_value + sum(scaled.values())))
         return Explanation(round(p, 4), scaled, self.base_value)
 
+    def explain_many(self, flight: dict, on: date, deps: list[int], leg: int | None = None) -> list[Explanation]:
+        return [self.explain(flight, on, dep, leg) for dep in deps]
+
     def heatmap(self, on: date) -> list[dict]:
         day = (self._dow[on.weekday()] - self._dow[3]) + (self._month[on.month - 1] - self._month[11])
         rows = []
@@ -148,13 +151,28 @@ class ModelScorer:
 
     def explain(self, flight: dict, on: date, dep_minutes: int | None = None, leg: int | None = None) -> Explanation:
         dep0 = hhmm_to_minutes(flight["SCHEDULED_DEPARTURE"])
-        dep = dep0 if dep_minutes is None else dep_minutes
-        if on == flight["DATE"] and dep == dep0 and leg in (None, flight["LEG_OF_DAY"]):
-            return Explanation(flight["probability"], flight["contributions"], self.base_value)
+        return self.explain_many(flight, on, [dep0 if dep_minutes is None else dep_minutes], leg)[0]
 
+    @lru_cache(maxsize=128)
+    def _holiday_row(self, on: date) -> dict:
+        return self._holidays(pl.Series([on])).row(0, named=True)
+
+    def explain_many(self, flight: dict, on: date, deps: list[int], leg: int | None = None) -> list[Explanation]:
+        """Scores the flight at each departure minute in one model call."""
+        dep0 = hhmm_to_minutes(flight["SCHEDULED_DEPARTURE"])
+        unchanged = on == flight["DATE"] and leg in (None, flight["LEG_OF_DAY"])
+        rows = [self._row(flight, on, dep, leg) for dep in deps if not (unchanged and dep == dep0)]
+        if rows:
+            p, base, c = self.model.score(pl.DataFrame(rows, schema_overrides={"LEG_NUMBER": pl.Int64}))
+            scored = iter(Explanation(float(p[i]), {g: float(v[i]) for g, v in c.items()}, base) for i in range(len(rows)))
+        stored = Explanation(flight["probability"], flight["contributions"], self.base_value)
+        return [stored if unchanged and dep == dep0 else next(scored) for dep in deps]
+
+    def _row(self, flight: dict, on: date, dep: int, leg: int | None) -> dict:
+        dep0 = hhmm_to_minutes(flight["SCHEDULED_DEPARTURE"])
         x = dict(flight["features"])
         arr = (hhmm_to_minutes(flight["SCHEDULED_ARRIVAL"]) + dep - dep0) % 1440
-        holidays = self._holidays(pl.Series([on])).row(0, named=True)
+        holidays = self._holiday_row(on)
         x.update(
             MONTH=on.month, DAY_OF_WEEK=on.isoweekday(), DEP_HOUR=dep // 60, ARR_HOUR=arr // 60,
             MONTH_SIN=math.sin(2 * math.pi * (on.month - 1) / 12), MONTH_COS=math.cos(2 * math.pi * (on.month - 1) / 12),
@@ -172,9 +190,7 @@ class ModelScorer:
             moved = on != flight["DATE"] or hour != hour0
             x[col] = self._hourly(on, airport)[side][hour] + int(moved)
             x[ratio] = x[col] * f0[ratio] / f0[col]  # the airport's busy-hour level is fixed
-
-        p, base, c = self.model.score(pl.DataFrame([x], schema_overrides={"LEG_NUMBER": pl.Int64}))
-        return Explanation(float(p[0]), {g: float(v[0]) for g, v in c.items()}, base)
+        return x
 
     def heatmap(self, on: date) -> list[dict]:
         """Average probability by origin x departure hour for the 8 busiest origins; None where no flights leave."""

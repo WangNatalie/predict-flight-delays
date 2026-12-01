@@ -127,14 +127,14 @@ def predict(f: dict, on: date, dep_hhmm: int | None, leg: int | None) -> dict:
     dep_min = hhmm_to_minutes(dep_hhmm) if dep_hhmm is not None else dep0
     leg = leg if leg is not None else f["LEG_OF_DAY"]
     base = scorer.explain(f, ref)
-    new = scorer.explain(f, on, dep_minutes=dep_min, leg=leg)
+    new, *hours = scorer.explain_many(f, on, [dep_min] + [h * 60 + dep_min % 60 for h in range(24)], leg)
     tier = risk_tier(new.probability)
     new_dep = minutes_to_hhmm(dep_min)
     tz = (hhmm_to_minutes(f["SCHEDULED_ARRIVAL"]) - dep0 - f["SCHEDULED_TIME"]) % 1440  # keep the time-zone shift
     new_arr = minutes_to_hhmm(dep_min + f["SCHEDULED_TIME"] + tz)
     curve = []
-    for h in range(24):
-        p = scorer.explain(f, on, dep_minutes=h * 60 + dep_min % 60, leg=leg).probability
+    for h, ex in enumerate(hours):
+        p = ex.probability
         curve.append({"hour": h, "delay_probability": p, "risk_tier": risk_tier(p)})
     lo, hi = max(5, dep0 // 60 - 4), min(23, dep0 // 60 + 4)
     best = min([c for c in curve if lo <= c["hour"] <= hi] or curve, key=lambda c: c["delay_probability"])
