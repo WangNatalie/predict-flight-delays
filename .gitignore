@@ -11,6 +11,10 @@ data/interim/*
 data/processed/*
 models/*
 !**/.gitkeep
+# Small files the deployed API needs
+!data/processed/scored_flights.parquet
+!data/processed/hourly_counts.parquet
+!data/raw/airports.csv
 
 docs/*
 !models/final/

@@ -6,6 +6,7 @@ Run from the repo root:  uvicorn delay_ahead.api.main:app --reload --port 8000  
 from __future__ import annotations
 
 import logging
+import os
 from datetime import date
 from typing import Literal, Optional
 
@@ -23,7 +24,9 @@ from delay_ahead.inference.actions import risk_bands
 
 app = FastAPI(title="Delay Ahead API", version="0.1.0",
               description="Flight delay risk from schedule data, with a model trained on 2015 DOT flights.")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+# Deployed web app addresses come from CORS_ORIGINS (comma-separated)
+origins = ["http://localhost:3000", "http://127.0.0.1:3000"] + [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=origins,
                    allow_methods=["*"], allow_headers=["*"])
 
 

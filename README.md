@@ -123,6 +123,15 @@ Each message goes through 4 steps:
 3. **Act:** a tool in `agent/tools.py` gets the flight or airport from `api/aggregations.py`, so it shows the same numbers as the web app.
 4. **Respond:** the LLM writes the reply from the tool result only. The fixed actions from `inference/actions.py` are added by code.
 
+## Deploy
+
+The web app goes to Vercel. The API is too large for Vercel functions, so it runs from the `Dockerfile` on a container host such as Render.
+
+1. **API on Render:** New → Web Service → this repo → runtime Docker. Environment: `GROQ_API_KEY`, and `CORS_ORIGINS=https://<your-app>.vercel.app`.
+2. **Web app on Vercel:** import this repo, Root Directory `app`. Environment: `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com`.
+
+The image includes the scored demo flights (`data/processed/*.parquet`, in git). Anyone with the link can use the app and the Groq key.
+
 ## Cleanup
 
 ```bash

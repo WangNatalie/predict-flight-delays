@@ -1,0 +1,12 @@
+.env
+.venv
+app
+data
+!data/processed/scored_flights.parquet
+!data/processed/hourly_counts.parquet
+!data/raw/airports.csv
+notebooks
+reports
+docs
+tests
+**/__pycache__
