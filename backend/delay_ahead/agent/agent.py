@@ -28,6 +28,8 @@ from delay_ahead.inference.explain import one_in
 from delay_ahead.config import agent_config
 
 INTENTS = ("flight_risk", "airport_summary", "general")
+# "Which flights should I handle first?" asks for the network list, even with a flight open
+_PRIORITY_RE = re.compile(r"\b(which flights?|handle first|prioriti[sz]e|most urgent)\b", re.I)
 _ACTIONS_RE = re.compile(r"\b(what should (i|we) do|do first|first steps?|next steps?|actions?|what to do)\b", re.I)
 
 # --- Regex backup for the router ------------------------------------------------
@@ -277,8 +279,10 @@ class DelayAheadAgent:
         if followup:
             intent = last["kind"]
         day = day or (last["date"] if last and no_new_subject else self.today)
+        if _PRIORITY_RE.search(message) and not route["flight_number"]:
+            intent = "airport_summary"
         # With a flight open in the app, a question without a subject is about that flight
-        if (intent == "general" and no_new_subject and last and last.get("flight_id")
+        elif (intent == "general" and no_new_subject and last and last.get("flight_id")
                 and not (explain and self.last_result)):
             intent = "flight_risk"
 

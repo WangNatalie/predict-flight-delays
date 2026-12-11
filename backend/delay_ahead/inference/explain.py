@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from delay_ahead.api.reference import AIRLINES, AIRPORTS
+from delay_ahead.api.reference import AIRPORTS, airline_name
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December"]
@@ -65,17 +65,23 @@ def reason(feature: str, value: float, flight: dict, on: date, dep_hhmm: int | N
     if feature == "ROUTE_RATE":
         rate = flight["ROUTE_DELAY_RATE"]
         if rate >= 0.28:
-            return f"This route is often late ({round(rate * 100)}% of flights)"
+            return f"This route is often late (about {one_in(rate)} flights)"
         return f"Delays are common at {AIRPORTS.get(org, org)} or {AIRPORTS.get(dst, dst)}" if value > 0 else "This route is usually on time"
     if feature == "AIRLINE":
-        short = AIRLINES[flight["AIRLINE"]][1]
+        name = airline_name(flight["AIRLINE"])
         if value > 0:
-            return f"{short} runs late more often than average"
+            return f"{name} runs late more often than average"
         if value < 0:
-            return f"{short} has a strong on-time record"
-        return f"{short}'s on-time record is average"
+            return f"{name} has a strong on-time record"
+        return f"{name}'s on-time record is average"
     if feature == "DISTANCE":
-        return "Long flight, with time to catch up in the air" if value < 0 else "Short flight, little time to catch up"
+        # The group also holds scheduled time and schedule padding, so the words follow the real distance
+        miles = flight["DISTANCE"]
+        if miles < 600:
+            return "Short flight, little time to make up a late start" if value >= 0 else "Short flight on a roomy schedule"
+        if miles >= 1500:
+            return "Long flight, with time to catch up in the air" if value < 0 else "Long flight on a tight schedule"
+        return "Flight length and schedule add a little risk" if value >= 0 else "Flight length and schedule lower the risk a little"
     if feature == "MONTH":
         month = MONTHS[on.month - 1]
         if on.month == 12:

@@ -12,7 +12,7 @@ import Watchlist from "./Watchlist";
 export default function GateView() {
   const { meta, setContextFlight, openAssistant } = useApp();
   const scope = meta.gate_scope, date = meta.replay.date;
-  const airline = meta.airlines.find((a) => a.code === scope.airline)?.short ?? scope.airline;
+  const airline = meta.airlines.find((a) => a.code === scope.airline)?.name ?? scope.airline;
   const airport = meta.airports.find((a) => a.code === scope.origin)?.name ?? scope.origin;
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);

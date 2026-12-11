@@ -2,6 +2,7 @@
 
 import { TIER_COLORS, dateShort, oneIn, ordinal, vsUsual } from "@/lib/format";
 import type { FlightAlert } from "@/lib/types";
+import PlaneToday from "../PlaneToday";
 import Reasons from "../Reasons";
 
 interface Props {
@@ -34,6 +35,8 @@ export default function AlertCard({ alert: a, done, onToggleTask, onDraftAnnounc
         <div style={{ flex: "1 1 240px", minWidth: 0 }}>
           <h3 className="h3">{a.risk_tier === "Low" ? "Why it's low" : "Why it's flagged"}</h3>
           <Reasons drivers={a.top_drivers} />
+          <h3 className="h3" style={{ marginTop: 16 }}>This plane today</h3>
+          <PlaneToday plane={a.plane_today} />
         </div>
         <div style={{ flex: "1 1 240px", minWidth: 0 }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
@@ -71,7 +74,7 @@ export default function AlertCard({ alert: a, done, onToggleTask, onDraftAnnounc
         )}
       </div>
       <p className="note" style={{ margin: 0, padding: "12px 24px", background: "#FAFAFB", borderTop: "1px solid var(--line-2)", fontSize: 12 }}>
-        A risk estimate, not a confirmed delay. Passengers are made-up sample data; their connecting flights are real {a.airline_short} flights from the schedule. Gate numbers are not available, so this lists every {a.airline_short} departure from {a.origin_name}.
+        A risk estimate, not a confirmed delay. Passengers are made-up sample data; their connecting flights are real {a.airline_name} flights from the schedule. Gate numbers are not available, so this lists every {a.airline_name} departure from {a.origin_name}.
       </p>
     </section>
   );

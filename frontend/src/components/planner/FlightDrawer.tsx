@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from 'react';
+import { api } from '@/lib/api';
 import { TIER_COLORS, dateShort, duration, oneIn, ordinal, points, vsUsual } from '@/lib/format';
+import PlaneToday from '../PlaneToday';
 import type { FlightAlert } from '@/lib/types';
 import { IconClose, IconLeft, IconRight } from '../Icons';
 import Reasons from '../Reasons';
@@ -9,21 +11,28 @@ import Reasons from '../Reasons';
 export interface ReviewState {
   position: number; // 1-based
   count: number;
-  reviewedCount: number;
   onPrev: () => void;
   onNext: () => void;
-  onMarkNext: () => void;
 }
 
 interface Props {
   alert: FlightAlert;
   review: ReviewState | null;
+  flagged: boolean;
+  onToggleFlag: () => void;
   onClose: () => void;
   onTryTime: () => void;
   onAsk: () => void;
 }
 
-export default function FlightDrawer({ alert: a, review, onClose, onTryTime, onAsk }: Props) {
+export default function FlightDrawer({ alert: a, review, flagged, onToggleFlag, onClose, onTryTime, onAsk }: Props) {
+  const [done, setDone] = useState(() => new Set(a.planner_done_actions.map((t) => t.index)));
+  const tick = (i: number, on: boolean) => {
+    const next = new Set(done);
+    if (on) next.add(i); else next.delete(i);
+    setDone(next);
+    api.setAction(a.id, i, on, 'planner').catch(() => setDone(done));
+  };
   const [showFacts, setShowFacts] = useState(false);
   const [showCalc, setShowCalc] = useState(false);
   const c = TIER_COLORS[a.risk_tier];
@@ -35,7 +44,7 @@ export default function FlightDrawer({ alert: a, review, onClose, onTryTime, onA
       <aside className="panel" role="dialog" aria-label={`${name} details`}>
         {review && (
           <div className="review-bar">
-            <span style={{ flex: 1 }}><b>Reviewing high-risk flights</b> · {review.position} of {review.count} · {review.reviewedCount} reviewed</span>
+            <span style={{ flex: 1 }}><b>High-risk flights</b> · {review.position} of {review.count}</span>
             <button type="button" onClick={review.onPrev} aria-label="Previous flight"><IconLeft color="#A3341F" /></button>
             <button type="button" onClick={review.onNext} aria-label="Next flight"><IconRight color="#A3341F" /></button>
           </div>
@@ -63,9 +72,13 @@ export default function FlightDrawer({ alert: a, review, onClose, onTryTime, onA
             <Reasons drivers={a.top_drivers} />
           </section>
           <section>
+            <h3 className="h3">This plane today</h3>
+            <PlaneToday plane={a.plane_today} />
+          </section>
+          <section>
             <h3 className="h3">Suggested actions</h3>
-            {a.planner_actions.map((t) => (
-              <label key={t} className="task"><input type="checkbox" /><span>{t}</span></label>
+            {a.planner_actions.map((t, i) => (
+              <label key={t} className="task"><input type="checkbox" checked={done.has(i)} onChange={(e) => tick(i, e.target.checked)} /><span>{t}</span></label>
             ))}
           </section>
           <section style={{ borderTop: '1px solid var(--line-2)', paddingTop: 6 }}>
@@ -103,11 +116,16 @@ export default function FlightDrawer({ alert: a, review, onClose, onTryTime, onA
         </div>
 
         <div className="panel-foot">
-          {review && (
-            <button type="button" className="btn danger" onClick={review.onMarkNext}>
-              {review.position === review.count ? 'Mark reviewed and finish' : 'Mark reviewed, next flight →'}
+          <div className="row">
+            <button type="button" className={flagged ? 'btn' : 'btn danger'} aria-pressed={flagged} onClick={onToggleFlag}>
+              {flagged ? '⚑ Flagged · remove flag' : '⚑ Flag for review'}
             </button>
-          )}
+            {review && (
+              <button type="button" className="btn" onClick={review.onNext}>
+                {review.position === review.count ? 'Finish' : 'Next flight →'}
+              </button>
+            )}
+          </div>
           <div className="row">
             <button type="button" className="btn" onClick={onTryTime}>Try a different time</button>
             <button type="button" className="btn" onClick={onAsk}>Ask about this flight</button>

@@ -20,6 +20,12 @@ AIRLINES = {
     "VX": ("Virgin America", "Virgin America"), "WN": ("Southwest Airlines Co.", "Southwest"),
 }
 
+
+def airline_name(code: str) -> str:
+    """Full airline name for display, without the legal suffix: "American Airlines"."""
+    return AIRLINES[code][0].removesuffix(" Inc.").removesuffix(" Co.")
+
+
 AIRPORTS = {
     "ORD": "O'Hare", "LGA": "LaGuardia", "SFO": "San Francisco", "MIA": "Miami", "ATL": "Atlanta",
     "DFW": "Dallas/Fort Worth", "DEN": "Denver", "MDW": "Midway", "BOS": "Boston", "LAX": "Los Angeles",

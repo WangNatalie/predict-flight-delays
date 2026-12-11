@@ -13,8 +13,7 @@ Tier = Literal["Low", "Medium", "High"]
 
 class PredictRequest(BaseModel):
     flight_id: str = Field(..., examples=["AA1482"])
-    date: dt.date = Field(REPLAY_DATE, examples=[REPLAY_DATE.isoformat()])
-    scheduled_departure: Optional[int] = Field(None, ge=0, le=2359, description="HHMM, as in flights.csv", examples=[800])
+    shift_minutes: int = Field(0, ge=-720, le=720, description="Move the departure this many minutes; can cross midnight", examples=[90])
     leg_of_day: Optional[int] = Field(None, ge=1, le=8, examples=[2])
 
 

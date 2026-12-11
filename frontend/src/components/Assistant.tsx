@@ -21,7 +21,7 @@ const INTRO: Record<Role, string> = {
   gate: "I help you explain this flight to passengers. I can put the risk in plain words or draft an announcement. I can't rebook anyone or promise a departure time.",
 };
 const CHIPS: Record<Role, string[]> = {
-  planner: ['Why is this flight flagged?', 'What should I do first?'],
+  planner: ['Why is this flight flagged?', 'What should I do first?', 'Which flights should I handle first?'],
   gate: ['Explain the risk', 'Draft an announcement', 'What should I do first?'],
 };
 

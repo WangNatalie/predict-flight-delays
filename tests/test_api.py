@@ -42,15 +42,20 @@ def test_flights_filters_and_sort():
 
 
 def test_predict_morning_is_lower():
-    r = client.post("/api/v1/predict", json={"flight_id": "AA1482", "date": "2015-12-17", "scheduled_departure": 800}).json()
+    dep = client.get("/api/v1/flights/AA1482/alert").json()["scheduled_departure"]
+    shift = 8 * 60 - ((dep // 100) * 60 + dep % 100)
+    r = client.post("/api/v1/predict", json={"flight_id": "AA1482", "shift_minutes": shift}).json()
     assert r["prediction"]["delay_probability"] < r["scheduled"]["delay_probability"]
     assert r["model_input"]["SCHEDULED_DEPARTURE"] == 800
     assert len(r["hourly_curve"]) == 24
 
 
-def test_predict_rejects_other_years_and_bad_times():
-    assert client.post("/api/v1/predict", json={"flight_id": "AA1482", "date": "2016-01-01"}).status_code == 422
-    assert client.post("/api/v1/predict", json={"flight_id": "AA1482", "scheduled_departure": 1875}).status_code == 422
+def test_predict_can_cross_midnight_but_not_past_12_hours():
+    dep = client.get("/api/v1/flights/AA1482/alert").json()["scheduled_departure"]
+    to_1am = 24 * 60 + 60 - ((dep // 100) * 60 + dep % 100)
+    r = client.post("/api/v1/predict", json={"flight_id": "AA1482", "shift_minutes": to_1am}).json()
+    assert r["model_input"]["SCHEDULED_DEPARTURE"] == 100 and r["prediction"]["date"] > r["scheduled"]["date"]
+    assert client.post("/api/v1/predict", json={"flight_id": "AA1482", "shift_minutes": 721}).status_code == 422
     assert client.post("/api/v1/predict", json={"flight_id": "XX1"}).status_code == 404
 
 
@@ -84,3 +89,38 @@ def test_what_if_warns_about_the_planes_other_flights(monkeypatch):
     assert "11:30 at the earliest" in aggregations.aircraft_conflicts(f, on, 11 * 60, 13 * 60)[0]
     assert "must land by 14:30" in aggregations.aircraft_conflicts(f, on, 13 * 60, 15 * 60)[0]
     assert aggregations.aircraft_conflicts(f, date(2025, 12, 2), 11 * 60, 13 * 60) == []
+    assert "11:30 at the earliest" in aggregations.aircraft_conflicts(f, on, -60, 60)[0]  # moved to 11 PM the day before
+
+
+def test_later_flights_and_specific_actions(monkeypatch):
+    from datetime import date
+    from delay_ahead.api import aggregations
+    on, leg = date(2025, 12, 1), dict(AIRLINE="AA", TAIL_NUMBER="N9")
+    prev = {**leg, "id": "p", "FLIGHT_NUMBER": 1, "ORIGIN_AIRPORT": "ORD", "DESTINATION_AIRPORT": "LGA", "SCHEDULED_DEPARTURE": 800, "SCHEDULED_ARRIVAL": 1100}
+    f = {**leg, "id": "f", "FLIGHT_NUMBER": 2, "ORIGIN_AIRPORT": "LGA", "DESTINATION_AIRPORT": "ORD", "SCHEDULED_DEPARTURE": 1200, "SCHEDULED_ARRIVAL": 1400}
+    nxt = {**leg, "id": "n", "FLIGHT_NUMBER": 3, "ORIGIN_AIRPORT": "ORD", "DESTINATION_AIRPORT": "LGA", "SCHEDULED_DEPARTURE": 1430, "SCHEDULED_ARRIVAL": 1700}
+    monkeypatch.setattr(aggregations.scorer, "flights", lambda on: [nxt, f, prev])
+    aggregations._planes.cache_clear()
+    plane = aggregations.plane_day(f, on)
+    assert plane["next_turn_minutes"] == 30 and plane["inbound"]["flight"] == "AA 1"
+    assert aggregations.impact(f, on, 0.3) == {"later_flights_count": 1, "priority": 0.6, "impact": "1 more flight on this plane today · only 30 min to turn around"}
+    steps = aggregations.planner_steps("High", plane)
+    assert steps[0].startswith("Add turnaround time before AA 3") and not any("lands on time" in t for t in steps)
+    assert aggregations.gate_steps("High", plane, [])[-1] == "Check that AA 1 from O'Hare lands on time"
+    assert aggregations.gate_steps("High", plane, [{"tight": True}, {"tight": False}])[0] == "Warn the 1 passenger connecting in under 45 min"
+    assert aggregations.planner_steps("Low", plane) == ["No action needed"]
+    aggregations._planes.cache_clear()
+
+
+def test_planner_ticks_and_flags_are_saved():
+    url = "/api/v1/flights/AA1482"
+    assert client.put(f"{url}/actions/0", params={"role": "planner"}, json={"done": True}).status_code == 200
+    a = client.get(f"{url}/alert", params={"date": "2015-12-17"}).json()
+    assert a["planner_done_actions"][0]["action"] == a["planner_actions"][0] and a["done_actions"] == []
+    client.put(f"{url}/actions/0", params={"role": "planner"}, json={"done": False})
+
+    assert client.put(f"{url}/flag", json={"flagged": True}).json() == {"flagged": True}
+    assert client.get(f"{url}/alert").json()["flagged"] is True
+    assert [r["id"] for r in client.get("/api/v1/flights", params={"flagged": True}).json()["items"]] == ["AA1482"]
+    client.put(f"{url}/flag", json={"flagged": False})
+    assert client.get("/api/v1/flights", params={"flagged": True}).json()["total"] == 0

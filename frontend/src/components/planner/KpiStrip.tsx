@@ -5,16 +5,17 @@ import type { Summary } from "@/lib/types";
 
 interface Props {
   summary: Summary | null;
-  reviewedCount: number;
+  flaggedCount: number;
   canReview: boolean;
   onSeeAll: () => void;
   onReview: () => void;
+  onShowFlagged: () => void;
   onRiskiestFirst: () => void;
   onPeak: () => void;
 }
 
 /** Four KPIs, each with an action (total, high-risk count & share, average probability, riskiest hub/hour). */
-export default function KpiStrip({ summary: s, reviewedCount, canReview, onSeeAll, onReview, onRiskiestFirst, onPeak }: Props) {
+export default function KpiStrip({ summary: s, flaggedCount, canReview, onSeeAll, onReview, onShowFlagged, onRiskiestFirst, onPeak }: Props) {
   const nHigh = s?.high_risk_count ?? 0;
   return (
     <section className="card kpis" aria-label="Summary">
@@ -26,8 +27,11 @@ export default function KpiStrip({ summary: s, reviewedCount, canReview, onSeeAl
       <div className="kpi">
         <div style={{ color: "var(--muted)" }}>High risk</div>
         <div className="kpi-value">{nHigh}</div>
-        <span className="badge high">{pct(s?.high_risk_share)} of flights · {reviewedCount} of {nHigh} reviewed</span>
-        <button type="button" className="pill-btn high" disabled={!canReview} onClick={onReview}>Review high-risk flights →</button>
+        <span className="badge high">{pct(s?.high_risk_share)} of flights</span>
+        <div className="row wrap" style={{ gap: 6 }}>
+          <button type="button" className="pill-btn high" disabled={!canReview} onClick={onReview}>Go through high-risk flights →</button>
+          {flaggedCount > 0 && <button type="button" className="pill-btn" onClick={onShowFlagged}>⚑ {flaggedCount} flagged</button>}
+        </div>
       </div>
       <div className="kpi">
         <div style={{ color: "var(--muted)" }}>Flights expected late</div>

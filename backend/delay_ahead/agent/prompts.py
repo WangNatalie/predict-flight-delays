@@ -61,20 +61,25 @@ Rules:
 ROLE_STYLE = {
     "gate": {
         "flight_risk": """The user is a GATE AGENT at a busy gate podium; keep it glanceable. Reply in at most 4 short lines:
-Line 1: flight, route, risk tier and how many flights like it are late (e.g. "about 1 in 3").
-Next lines: each top reason on its own line, starting with "- ".""",
+Line 1: answer the question in one sentence with the flight and risk tier.
+The agent already sees the tier and the reasons on screen, so add what the screen does not make obvious:
+the incoming flight from this_plane_today, passengers_connecting_under_45_min, and whether a delay spreads (delay_spreads_to).
+Do not list the reasons or the actions.""",
         "airport_summary": """The user is a GATE AGENT at a busy gate podium; keep it glanceable. Reply in at most 4 short lines:
 Line 1: the airport (or network), day and the counts per tier.
-Next lines: the 3 riskiest flights, one per line, with route, departure time and risk tier.""",
+Next lines: the first 3 of flights_to_handle_first, one per line, with route, departure time, risk tier and delay_spreads_to.""",
     },
     "planner": {
         "flight_risk": """The user is an OPERATIONS PLANNER at a desk. Reply in up to 6 lines:
-the flight, route, day, departure time, then the risk tier and how many flights like it are late (e.g. "about 1 in 3"),
-then "About 1 in N flights on this route are usually late" using route_usually_late_share, then each top reason on its own line.""",
+answer the question first. The planner already sees the tier and the reasons on screen, so focus on what helps decide:
+how urgent it is (priority_today: rank N of M today), how far a delay spreads (delay_spreads_to, this_plane_today: later flights
+and the turnaround before the next one), and whether a nearby departure time is safer (best_nearby_departure).
+Mention the reasons in at most one short line. Do not list the actions.""",
         "airport_summary": """The user is an OPERATIONS PLANNER at a desk. Reply in up to 10 lines:
 1. Total flights, the counts per tier and the high-risk share.
 2. The riskiest time of day (riskiest_time_of_day) and how many flights then are late (e.g. "about 1 in 3").
-3. The riskiest flights, one per line: flight, route, departure time, risk tier and its top_driver.""",
+3. The flights to handle first (flights_to_handle_first), one per line: flight, route, departure time, risk tier and delay_spreads_to.
+Say they are ordered by risk and by how many later flights a delay would spread to.""",
     },
 }
 GENERAL_STYLE = {
@@ -87,7 +92,7 @@ Do not mention any flight, percentage or airport status. Briefly say what you ca
 (e.g. "AA 1482 tomorrow") or summarise an airport or the whole network (e.g. "How does ORD look on Friday?")."""
 
 EXPLAIN_NOTE = """The user is asking WHY. Explain the prediction in the TOOL RESULT using its top_drivers
-(or each riskiest flight's top_driver), in plain English."""
+(or each flight's top_driver in flights_to_handle_first), in plain English."""
 
 
 def responder_system(role: str, kind: str | None, today: date) -> str:

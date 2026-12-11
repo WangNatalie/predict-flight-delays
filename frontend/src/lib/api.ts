@@ -28,9 +28,11 @@ export const api = {
   flights: (p: FlightFilters) => request<FlightList>("/api/v1/flights" + query({ ...p })),
   alert: (id: string, date: string) =>
     request<FlightAlert>(`/api/v1/flights/${encodeURIComponent(id)}/alert` + query({ date })),
-  setAction: (id: string, index: number, done: boolean) =>
-    request<{ done_actions: DoneAction[] }>(`/api/v1/flights/${encodeURIComponent(id)}/actions/${index}`, { method: "PUT", body: JSON.stringify({ done }) }),
-  predict: (body: { flight_id: string; date: string; scheduled_departure?: number; leg_of_day?: number }) =>
+  setAction: (id: string, index: number, done: boolean, role: Role = "gate") =>
+    request<{ done_actions: DoneAction[] }>(`/api/v1/flights/${encodeURIComponent(id)}/actions/${index}` + query({ role }), { method: "PUT", body: JSON.stringify({ done }) }),
+  setFlag: (id: string, flagged: boolean) =>
+    request<{ flagged: boolean }>(`/api/v1/flights/${encodeURIComponent(id)}/flag`, { method: "PUT", body: JSON.stringify({ flagged }) }),
+  predict: (body: { flight_id: string; shift_minutes: number; leg_of_day?: number }) =>
     request<Prediction>("/api/v1/predict", { method: "POST", body: JSON.stringify(body) }),
   assistant: (body: { role: Role; message: string; flight_id?: string | null; date: string; session_id: string }) =>
     request<AssistantReply>("/api/v1/assistant", { method: "POST", body: JSON.stringify(body) }),
@@ -40,14 +42,16 @@ export const api = {
 export function useApi<T>(fn: () => Promise<T>, key: string, enabled = true) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     fn()
-      .then((d) => { if (live) { setData(d); setError(null); } })
-      .catch((e: Error) => { if (live) setError(e.message); });
+      .then((d) => { if (live) { setData(d); setError(null); setLoadedKey(key); } })
+      .catch((e: Error) => { if (live) { setError(e.message); setLoadedKey(key); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled]);
-  return { data, error };
+  // True while a new key loads; `data` still holds the previous result
+  return { data, error, loading: enabled && loadedKey !== key };
 }

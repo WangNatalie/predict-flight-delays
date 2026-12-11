@@ -3,7 +3,7 @@
 import type { Meta, Summary, Tier } from "@/lib/types";
 import { IconClose, IconSearch } from "../Icons";
 
-export interface Filters { airline: string; airport: string; origin: string; hour: number | null; tier: Tier | "All"; q: string }
+export interface Filters { airline: string; airport: string; origin: string; hour: number | null; tier: Tier | "All"; q: string; flagged: boolean }
 
 interface Props {
   meta: Meta;
@@ -28,7 +28,7 @@ export default function FilterBar({ meta, summary: s, total, filters: f, chips, 
         {meta.airlines.length > 1 && <label className="select-label">Airline
           <select className="select" value={f.airline} onChange={(e) => onChange({ airline: e.target.value })}>
             <option value="All">All {meta.airlines.length} airlines</option>
-            {meta.airlines.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.short}</option>)}
+            {meta.airlines.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}
           </select>
         </label>}
         <label className="select-label">Airport

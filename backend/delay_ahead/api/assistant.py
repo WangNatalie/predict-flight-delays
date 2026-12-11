@@ -54,7 +54,7 @@ def reply(role: str, message: str, on: date, flight_id: str | None) -> dict:
         body = ("We expect an on-time departure." if a["risk_tier"] == "Low" else
                 f"Busy traffic at {a['origin_name']} may delay our arrival. If your connection is less than 45 minutes "
                 "after landing, please see an agent at the desk now so we can check your options.")
-        draft = f"Good evening, passengers on {a['airline_short']} flight {a['flight_number']} to {a['destination_name']}. {body}"
+        draft = f"Good evening, passengers on {a['airline_name']} flight {a['flight_number']} to {a['destination_name']}. {body}"
         return {"reply": f"Here is a short announcement for {name}. It flags the risk without promising a delay.",
                 "refused": False, "draft": draft}
     if ACTION_WORDS.search(m):

@@ -74,8 +74,10 @@ def test_summary_tool():
     out = get_airport_summary(None, TODAY, "planner")
     assert out["total_flights"] == len(aggregations.load_flights())
     assert sum(out["counts_by_tier"].values()) == out["total_flights"]
-    probs = [f["delay_probability"] for f in out["riskiest_flights"]]
-    assert len(probs) == 5 and probs == sorted(probs, reverse=True)
+    first = out["flights_to_handle_first"]
+    ranked = sorted(aggregations.filter_flights(TODAY), key=aggregations.SORT_KEYS["priority"], reverse=True)
+    assert [f["flight"] for f in first] == [f"{r['airline']} {r['flight_number']}" for r in ranked[:5]]
+    assert all(f["delay_spreads_to"] for f in first)
     assert get_airport_summary("ORD", TODAY, "gate")["scope"] == "ORD"
     assert get_airport_summary("XYZ", TODAY, "gate")["found"] is False
 
@@ -83,7 +85,7 @@ def test_summary_tool():
 def test_llm_sees_percentages_not_raw_numbers():
     data = get_airport_summary(None, TODAY, "planner")
     text = tool_result_message(data)["content"]
-    assert '"impact"' not in text and "0." not in text.split("riskiest_flights")[0]
+    assert '"impact"' not in text and "0." not in text.split("flights_to_handle_first")[0]
 
 
 # --- Agent ------------------------------------------------------------------------

@@ -4,7 +4,7 @@ export type Tier = 'Low' | 'Medium' | 'High';
 export type Role = 'planner' | 'gate';
 
 export interface Meta {
-  airlines: { code: string; name: string; short: string }[];
+  airlines: { code: string; name: string }[];
   airports: { code: string; name: string }[];
   thresholds: { medium: number; high: number };
   threshold_definition: string;
@@ -20,7 +20,6 @@ export interface FlightRow {
   date: string;
   airline: string;
   airline_name: string;
-  airline_short: string;
   flight_number: number;
   tail_number: string;
   origin: string;
@@ -38,7 +37,10 @@ export interface FlightRow {
   delay_probability: number;
   risk_tier: Tier;
   main_reason: string;
-  suggested_action: string;
+  /** How far a delay would spread: later flights of the same plane today */
+  impact: string;
+  later_flights_count: number;
+  priority: number;
 }
 
 export interface Driver {
@@ -46,6 +48,12 @@ export interface Driver {
   column: string;
   impact: number;
   label: string;
+}
+
+export interface PlaneDay {
+  later_flights: { flight: string; to: string; departs: string }[];
+  next_turn_minutes: number | null;
+  inbound: { flight: string; from: string; lands: string } | null;
 }
 
 export interface DoneAction { index: number; action: string; at: string; }
@@ -63,7 +71,10 @@ export interface Connection {
 export interface FlightAlert extends FlightRow {
   base_rate: number;
   done_actions: DoneAction[];
+  planner_done_actions: DoneAction[];
+  flagged: boolean;
   connections: Connection[];
+  plane_today: PlaneDay;
   top_drivers: Driver[];
   contributions: Driver[];
   planner_actions: string[];
@@ -89,16 +100,17 @@ export interface Summary {
 }
 
 export interface Prediction {
-  flight_summary: { id: string; airline: string; airline_short: string; flight_number: number; route: string; scheduled_departure: string; day_of_week: string };
-  prediction: { delay_probability: number; risk_tier: Tier; threshold_definition: string };
+  flight_summary: { id: string; airline: string; airline_name: string; flight_number: number; route: string; scheduled_departure: string; day_of_week: string };
+  prediction: { date: string; delay_probability: number; risk_tier: Tier; threshold_definition: string };
   scheduled: { date: string; scheduled_departure: number; leg_of_day: number; delay_probability: number; risk_tier: Tier };
   base_rate: number;
   contributions: { feature: string; column: string; scheduled: number; changed: number }[];
   top_drivers: Driver[];
   recommended_actions: string[];
   model_input: Record<string, string | number>;
-  hourly_curve: { hour: number; delay_probability: number; risk_tier: Tier }[];
-  best_nearby: { hour: number; delay_probability: number; risk_tier: Tier; window_hours: number };
+  /** minutes: from midnight of the flight's own date, so below 0 or past 1440 on the day before or after */
+  hourly_curve: { minutes: number; hour: number; day_offset: number; delay_probability: number; risk_tier: Tier }[];
+  best_nearby: { minutes: number; hour: number; day_offset: number; delay_probability: number; risk_tier: Tier; window_hours: number };
   aircraft_conflicts: string[];
 }
 
@@ -121,7 +133,8 @@ export interface FlightFilters {
   dep_to?: number;
   risk_tier?: Tier;
   q?: string;
-  sort?: 'probability' | 'departure' | 'flight';
+  flagged?: boolean;
+  sort?: 'priority' | 'probability' | 'departure' | 'flight';
   order?: 'asc' | 'desc';
   limit?: number;
 }

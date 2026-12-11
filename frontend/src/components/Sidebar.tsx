@@ -29,7 +29,7 @@ interface Props {
 export default function Sidebar({ role, pathname, collapsed, menuOpen, onToggle, onToggleMenu, onNavigate, onSwitchRole }: Props) {
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const { airlines } = useApp().meta;
-  const airline = airlines.length === 1 ? `${airlines[0].name.replace(/ Inc\.$/, "")} ` : "";
+  const airline = airlines.length === 1 ? `${airlines[0].name} ` : "";
   return (
     <aside className={`side${collapsed ? " collapsed" : ""}`} aria-label="Navigation">
       <div className="side-top">

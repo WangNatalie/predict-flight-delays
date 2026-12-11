@@ -17,7 +17,7 @@ from delay_ahead.agent import DelayAheadAgent
 from delay_ahead.agent.agent import api_key as agent_api_key
 from delay_ahead.agent.agent import status as agent_status
 from delay_ahead.api import aggregations, assistant
-from delay_ahead.api.reference import AIRLINES, AIRPORTS, GATE_SCOPE, REPLAY_TIME, THRESHOLD_DEFINITION
+from delay_ahead.api.reference import AIRPORTS, GATE_SCOPE, REPLAY_TIME, THRESHOLD_DEFINITION, airline_name
 from delay_ahead.api.schemas import AssistantReply, AssistantRequest, PredictRequest, Tier
 from delay_ahead.api.scoring import REPLAY_DATE, scorer
 from delay_ahead.inference.actions import risk_bands
@@ -56,7 +56,7 @@ def meta() -> dict:
     used = {f["ORIGIN_AIRPORT"] for f in flights} | {f["DESTINATION_AIRPORT"] for f in flights}
     airlines = {f["AIRLINE"] for f in flights}
     return {
-        "airlines": [{"code": k, "name": AIRLINES[k][0], "short": AIRLINES[k][1]} for k in sorted(airlines, key=lambda k: AIRLINES[k][1])],
+        "airlines": [{"code": k, "name": airline_name(k)} for k in sorted(airlines, key=airline_name)],
         "dates": scorer.dates(),
         "airports": [{"code": k, "name": AIRPORTS[k]} for k in sorted(used, key=lambda k: AIRPORTS[k])],
         "thresholds": risk_bands(), "threshold_definition": THRESHOLD_DEFINITION,
@@ -81,10 +81,12 @@ def dashboard_summary(date_: date = Query(REPLAY_DATE, alias="date"), airline: O
 def flights(date_: date = Query(REPLAY_DATE, alias="date"), airline: Optional[str] = None, airport: Optional[str] = None,
             origin: Optional[str] = None, hour: Optional[int] = Query(None, ge=0, le=23),
             dep_from: Optional[int] = None, dep_to: Optional[int] = None, risk_tier: Optional[Tier] = None,
-            q: Optional[str] = None, sort: Literal["probability", "departure", "flight"] = "probability",
+            q: Optional[str] = None, flagged: bool = False, sort: Literal["priority", "probability", "departure", "flight"] = "probability",
             order: Literal["asc", "desc"] = "desc", limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0)) -> dict:
     """Scored flights for the planner table and the gate agent watchlist."""
     rows = aggregations.filter_flights(in_range(date_), airline, airport, origin, hour, dep_from, dep_to, risk_tier, q)
+    if flagged:
+        rows = [r for r in rows if r["id"] in _flags]
     rows.sort(key=aggregations.SORT_KEYS[sort], reverse=order == "desc")
     return {"total": len(rows), "items": rows[offset:offset + limit]}
 
@@ -92,21 +94,35 @@ def flights(date_: date = Query(REPLAY_DATE, alias="date"), airline: Optional[st
 @app.get("/api/v1/flights/{flight_id}/alert")
 def flight_alert(flight_id: str, date_: date = Query(REPLAY_DATE, alias="date")) -> dict:
     """One flight: risk, top 3 plain-English drivers, every contribution, and both playbooks."""
-    return {**aggregations.alert(flight_or_404(flight_id), in_range(date_)), "done_actions": list(_done.get(flight_id, {}).values())}
+    return {**aggregations.alert(flight_or_404(flight_id), in_range(date_)),
+            "done_actions": list(_done.get(("gate", flight_id), {}).values()),
+            "planner_done_actions": list(_done.get(("planner", flight_id), {}).values()),
+            "flagged": flight_id in _flags}
 
 
-# Gate checklist ticks per flight, so agents do not repeat an action and a pilot can count actions.
-# Kept in memory: they are lost when the API restarts.
-_done: dict[str, dict[int, dict]] = {}
+# Checklist ticks per (role, flight), so nobody repeats an action and a pilot can count actions.
+# Flags mark flights a planner wants to follow up. Both are kept in memory: they are lost when the API restarts.
+_done: dict[tuple[str, str], dict[int, dict]] = {}
+_flags: dict[str, str] = {}
+
+
+@app.put("/api/v1/flights/{flight_id}/flag")
+def set_flag(flight_id: str, flagged: bool = Body(embed=True)) -> dict:
+    flight_or_404(flight_id)
+    if flagged:
+        _flags.setdefault(flight_id, datetime.now().isoformat(timespec="seconds"))
+    else:
+        _flags.pop(flight_id, None)
+    return {"flagged": flagged}
 
 
 @app.put("/api/v1/flights/{flight_id}/actions/{index}")
-def set_action(flight_id: str, index: int, done: bool = Body(embed=True)) -> dict:
+def set_action(flight_id: str, index: int, done: bool = Body(embed=True), role: Literal["gate", "planner"] = "gate") -> dict:
     f = flight_or_404(flight_id)
-    actions = aggregations.alert(f, f.get("DATE", REPLAY_DATE))["gate_actions"]
+    actions = aggregations.alert(f, f.get("DATE", REPLAY_DATE))[f"{role}_actions"]
     if not 0 <= index < len(actions):
         raise HTTPException(422, f"Action index must be 0 to {len(actions) - 1}")
-    ticks = _done.setdefault(flight_id, {})
+    ticks = _done.setdefault((role, flight_id), {})
     if done:
         ticks.setdefault(index, {"index": index, "action": actions[index], "at": datetime.now().isoformat(timespec="seconds")})
     else:
@@ -117,15 +133,13 @@ def set_action(flight_id: str, index: int, done: bool = Body(embed=True)) -> dic
 @app.get("/api/v1/actions")
 def action_log() -> list[dict]:
     """Every saved checklist tick, for a pilot to compare flagged flights that got action with ones that did not."""
-    return [{"flight_id": fid, **t} for fid, ticks in _done.items() for t in ticks.values()]
+    return [{"role": role, "flight_id": fid, **t} for (role, fid), ticks in _done.items() for t in ticks.values()]
 
 
 @app.post("/api/v1/predict")
 def predict(req: PredictRequest) -> dict:
-    """What-if simulator: re-score a flight with a new date, departure time or trip number."""
-    if req.scheduled_departure is not None and req.scheduled_departure % 100 >= 60:
-        raise HTTPException(422, "scheduled_departure must be HHMM")
-    return aggregations.predict(flight_or_404(req.flight_id), in_range(req.date), req.scheduled_departure, req.leg_of_day)
+    """What-if simulator: re-score a flight at a new departure time (up to 12 h either way) or trip number."""
+    return aggregations.predict(flight_or_404(req.flight_id), req.shift_minutes, req.leg_of_day)
 
 
 log = logging.getLogger("delay_ahead.assistant")

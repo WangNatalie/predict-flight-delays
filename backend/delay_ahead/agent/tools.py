@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 
 from delay_ahead.api import aggregations as service
-from delay_ahead.api.reference import AIRPORTS, THRESHOLD_DEFINITION
+from delay_ahead.api.reference import AIRPORTS, GATE_SCOPE, THRESHOLD_DEFINITION
 from delay_ahead.api.scoring import scorer
 from delay_ahead.inference.actions import TIERS, gate_actions, planner_actions
 from delay_ahead.inference.explain import DAYS
@@ -72,7 +72,7 @@ def get_flight_risk(airline: str, flight_number: str | int, on: date, role: str,
         "kind": "flight_risk",
         "found": True,
         "flight": {
-            "id": a["id"], "airline": a["airline"], "airline_name": a["airline_short"],
+            "id": a["id"], "airline": a["airline"], "airline_name": a["airline_name"],
             "flight_number": a["flight_number"],
             "origin": a["origin"], "origin_name": a["origin_name"],
             "destination": a["destination"], "destination_name": a["destination_name"],
@@ -89,8 +89,25 @@ def get_flight_risk(airline: str, flight_number: str | int, on: date, role: str,
             "threshold_definition": THRESHOLD_DEFINITION,
             "top_drivers": [{"label": d["label"], "impact": d["impact"]} for d in a["top_drivers"]],
         },
-        "recommended_actions": actions_for(a["risk_tier"], role),
+        # Facts the screen does not make obvious, so the reply adds something
+        "delay_spreads_to": a["impact"],
+        "this_plane_today": a["plane_today"],
+        "priority_today": _priority_rank(a["id"], on),
+        "best_nearby_departure": _best_nearby(flight, on),
+        **({"passengers_connecting_under_45_min": sum(c["tight"] for c in a["connections"])} if role == "gate" else {}),
+        "recommended_actions": a["gate_actions"] if role == "gate" else a["planner_actions"],
     }
+
+
+def _priority_rank(flight_id: str, on: date) -> dict:
+    rows = sorted(service.filter_flights(on), key=service.SORT_KEYS["priority"], reverse=True)
+    rank = next(i for i, r in enumerate(rows, 1) if r["id"] == flight_id)
+    return {"rank": rank, "of_flights_today": len(rows), "note": "ranked by risk times the later flights a delay would spread to"}
+
+
+def _best_nearby(flight: dict, on: date) -> dict:
+    best = service.predict(flight)["best_nearby"]
+    return {"departure_hour": f"{best['hour']:02d}:00", "risk_tier": best["risk_tier"]}
 
 
 # --- Tool 2: one airport or the whole network --------------------------------
@@ -98,8 +115,13 @@ def get_airport_summary(airport: str | None, on: date, role: str) -> dict:
     """Risk overview for departures from one airport, or the whole network if airport is None."""
     if err := _out_of_range("airport_summary", on):
         return err
-    scope = airport.upper() if airport else "NETWORK"
-    rows = service.filter_flights(on, origin=scope if airport else None)
+    if role == "gate" and not airport:
+        # A gate agent's "all flights" means their own departures in the next few hours
+        g = GATE_SCOPE
+        scope, rows = g["origin"], service.filter_flights(on, airline=g["airline"], origin=g["origin"], dep_from=g["dep_from"], dep_to=g["dep_to"])
+    else:
+        scope = airport.upper() if airport else "NETWORK"
+        rows = service.filter_flights(on, origin=scope if airport else None)
     if not rows:
         return {"kind": "airport_summary", "found": False, "scope": scope, "date": on.isoformat(),
                 "message": f"No departures from {scope} in the schedule.",
@@ -114,7 +136,7 @@ def get_airport_summary(airport: str | None, on: date, role: str) -> dict:
     avg_by_time = {k: (round(sum(v) / len(v), 3) if v else None) for k, v in blocks.items()}
     riskiest_time = max((k for k, v in avg_by_time.items() if v is not None), key=lambda k: avg_by_time[k])
 
-    riskiest = sorted(rows, key=lambda r: -r["delay_probability"])[:5]
+    first = sorted(rows, key=service.SORT_KEYS["priority"], reverse=True)[:5]
     return {
         "kind": "airport_summary",
         "found": True,
@@ -127,14 +149,16 @@ def get_airport_summary(airport: str | None, on: date, role: str) -> dict:
         "high_risk_share": round(counts["High"] / len(rows), 3),
         "avg_probability_by_time_of_day": avg_by_time,
         "riskiest_time_of_day": riskiest_time,
-        "riskiest_flights": [{
+        # Ranked by risk times the later flights a delay would spread to
+        "flights_to_handle_first": [{
             "flight": f"{r['airline']} {r['flight_number']}",
             "route": f"{r['origin']}→{r['destination']}",
             "scheduled_departure": r["scheduled_departure_label"],
             "delay_probability": r["delay_probability"],
             "risk_tier": r["risk_tier"],
             "top_driver": r["main_reason"],
-        } for r in riskiest],
+            "delay_spreads_to": r["impact"],
+        } for r in first],
         # Fixed playbook for each tier that is present
         "recommended_actions": {t: actions_for(t, role) for t in TIERS if counts[t]},
     }

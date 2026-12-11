@@ -5,13 +5,17 @@ import { useApp } from "./AppShell";
 import { IconCheck, IconUpDown } from "./Icons";
 
 const PROFILES: Record<Role, { initials: string; name: string; sub: (m: Meta) => string; bg: string; fg: string }> = {
-  planner: { initials: "OP", name: "Operations planner", sub: () => "Whole network, days ahead", bg: "#E6E8FF", fg: "#3B44B8" },
+  planner: { initials: "OP", name: "Operations planner", sub: ({ airlines }) => airlines.length === 1 ? airlines[0].name : `All ${airlines.length} airlines`, bg: "#E6E8FF", fg: "#3B44B8" },
   gate: {
     initials: "GA", name: "Gate agent", bg: "#E4F4EA", fg: "#1F6A43",
-    sub: ({ gate_scope: g, airlines, airports }) =>
-      `${airlines.find((a) => a.code === g.airline)?.short ?? g.airline} at ${airports.find((a) => a.code === g.origin)?.name ?? g.origin}, today`,
+    sub: ({ gate_scope: g, airlines }) => `${g.origin} · ${airlines.find((a) => a.code === g.airline)?.name ?? g.airline}`,
   },
 };
+
+function account({ gate_scope: g, airlines, airports }: Meta, role: Role) {
+  const airline = airlines.find((a) => a.code === g.airline)?.name ?? g.airline;
+  return role === "gate" ? `${airline} · ${airports.find((a) => a.code === g.origin)?.name ?? g.origin} (${g.origin})` : `${airline} · Network operations`;
+}
 
 function Avatar({ role }: { role: Role }) {
   const p = PROFILES[role];
@@ -42,6 +46,9 @@ export default function RoleSwitcher({ role, collapsed, open, onToggle, onSwitch
               {r === role && <IconCheck />}
             </button>
           ))}
+          <div className="note" style={{ padding: "8px 10px", fontSize: 12, borderTop: "1px solid var(--line-2)", marginTop: 4 }}>
+            Signed in as <b style={{ color: "var(--ink)" }}>{account(meta, role)}</b>
+          </div>
         </div>
       )}
       <button type="button" className="profile-btn" onClick={onToggle} aria-haspopup="menu" aria-expanded={open}

@@ -113,13 +113,13 @@ h1, h2, h3, p { margin: 0; }
 .link-btn { border: 0; background: transparent; color: var(--link); font-weight: 600; padding: 0; min-height: 32px; }
 .list-box { max-height: 620px; overflow: auto; border-top: 1px solid var(--line-2); }
 .list-inner { min-width: 980px; }
-.cols { display: grid; grid-template-columns: 22px 100px minmax(180px, 1.1fr) 76px 160px minmax(0, 1.5fr) minmax(0, 1.2fr); gap: 14px; align-items: center; padding: 0 22px; }
+.cols { display: grid; grid-template-columns: 56px 100px minmax(180px, 1.1fr) 76px 160px minmax(0, 1.5fr) minmax(0, 1.2fr); gap: 14px; align-items: center; padding: 0 22px; }
 .thead { position: sticky; top: 0; z-index: 2; background: #FAFAFB; border-bottom: 1px solid var(--line-2); font-size: 12px; color: var(--faint); }
 .thead button { border: 0; background: transparent; text-align: left; padding: 0; min-height: 40px; font-size: 12px; font-weight: 500; color: var(--faint); }
 .thead [aria-sort='ascending'] button, .thead [aria-sort='descending'] button { color: var(--ink); font-weight: 600; }
 .trow { width: 100%; text-align: left; padding-top: 9px; padding-bottom: 9px; min-height: 58px; border: 0; border-bottom: 1px solid var(--line-2); background: #fff; line-height: 1.35; }
 .trow:hover, .trow.active { background: #F6F7F9; }
-.check { font-size: 13px; font-weight: 700; color: var(--low-fg); }
+.flag { font-size: 22px; line-height: 1; font-weight: 700; color: var(--high-fg); }
 .pill { flex: none; display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
 .list-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 22px; border-top: 1px solid var(--line-2); font-size: 13px; color: var(--faint); }
 .ghost-btn { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 13px; }
@@ -204,3 +204,6 @@ input[type='range'] { width: 100%; margin-top: 8px; min-height: 28px; accent-col
 .gate-detail { flex: 2 1 540px; min-width: 0; overflow: hidden; border-radius: 18px; }
 .section-label { font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 4px 0; }
 .error { margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: var(--high-bg); color: var(--high-fg); }
+
+/* Old data fades while a new date or filter loads; the delay keeps fast loads from flickering */
+.is-loading { opacity: .45; transition: opacity .2s .15s; pointer-events: none; }
