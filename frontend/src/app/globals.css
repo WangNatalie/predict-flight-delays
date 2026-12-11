@@ -153,7 +153,6 @@ h1, h2, h3, p { margin: 0; }
 
 /* Floating assistant */
 .float { position: fixed; bottom: 28px; z-index: 44; display: flex; align-items: center; gap: 10px; transition: right .15s ease; }
-.round-btn { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 6px 16px -6px rgba(22, 24, 29, .25); }
 .fab { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 600; white-space: nowrap; box-shadow: 0 10px 24px -6px rgba(22, 24, 29, .35); }
 .chat { position: fixed; bottom: 92px; z-index: 45; width: 380px; height: 560px; max-height: calc(100vh - 120px); background: #fff; border: 1px solid var(--line);
   border-radius: 18px; box-shadow: 0 24px 48px -12px rgba(22, 24, 29, .28); display: flex; flex-direction: column; overflow: hidden; transition: right .15s ease; }

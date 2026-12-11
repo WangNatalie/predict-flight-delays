@@ -181,14 +181,16 @@ class ModelScorer:
         )
         if leg is not None:
             x["LEG_NUMBER"] = leg
-        # Counts on the new date and hour; +1 when the flight moves into a slot it was not counted in
+        # Counts on the new date and hour; +1 when the flight moves into a slot it was not counted in.
+        # A day outside the schedule (a what-if past midnight on the first or last day) has no counts, so use the flight's own day.
         f0 = flight["features"]
+        counts_on = on if self.valid(on) else flight["DATE"]
         for col, ratio, airport, hour, hour0, side in (
             ("ORIGIN_DEP_HOUR_COUNT", "ORIGIN_CONGESTION_RATIO", flight["ORIGIN_AIRPORT"], dep // 60, dep0 // 60, 0),
             ("DEST_ARR_HOUR_COUNT", "DEST_CONGESTION_RATIO", flight["DESTINATION_AIRPORT"], arr // 60, f0["ARR_HOUR"], 1),
         ):
-            moved = on != flight["DATE"] or hour != hour0
-            x[col] = self._hourly(on, airport)[side][hour] + int(moved)
+            moved = counts_on != flight["DATE"] or hour != hour0
+            x[col] = self._hourly(counts_on, airport)[side][hour] + int(moved)
             x[ratio] = x[col] * f0[ratio] / f0[col]  # the airport's busy-hour level is fixed
         return x
 

@@ -32,9 +32,9 @@ export const api = {
     request<{ done_actions: DoneAction[] }>(`/api/v1/flights/${encodeURIComponent(id)}/actions/${index}` + query({ role }), { method: "PUT", body: JSON.stringify({ done }) }),
   setFlag: (id: string, flagged: boolean) =>
     request<{ flagged: boolean }>(`/api/v1/flights/${encodeURIComponent(id)}/flag`, { method: "PUT", body: JSON.stringify({ flagged }) }),
-  predict: (body: { flight_id: string; shift_minutes: number; leg_of_day?: number }) =>
+  predict: (body: { flight_id: string; date: string; shift_minutes: number; leg_of_day?: number }) =>
     request<Prediction>("/api/v1/predict", { method: "POST", body: JSON.stringify(body) }),
-  assistant: (body: { role: Role; message: string; flight_id?: string | null; date: string; session_id: string }) =>
+  assistant: (body: { role: Role; message: string; flight_id?: string | null; date: string; gate_origin?: string; session_id: string }) =>
     request<AssistantReply>("/api/v1/assistant", { method: "POST", body: JSON.stringify(body) }),
 };
 

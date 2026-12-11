@@ -12,6 +12,7 @@ interface Props {
   open: boolean;
   flightId: string | null;
   date: string;
+  gateOrigin: string;
   rightOffset: number;
   onToggle: () => void;
 }
@@ -25,8 +26,8 @@ const CHIPS: Record<Role, string[]> = {
   gate: ['Explain the risk', 'Draft an announcement', 'What should I do first?'],
 };
 
-/** Floating "Ask assistant" button, back-to-top button and the chat pop-up. */
-export default function Assistant({ role, open, flightId, date, rightOffset, onToggle }: Props) {
+/** Floating "Ask assistant" button and the chat pop-up. */
+export default function Assistant({ role, open, flightId, date, gateOrigin, rightOffset, onToggle }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,7 +47,7 @@ export default function Assistant({ role, open, flightId, date, rightOffset, onT
     setText('');
     setBusy(true);
     try {
-      const r = await api.assistant({ role, message, flight_id: flightId, date, session_id: session });
+      const r = await api.assistant({ role, message, flight_id: flightId, date, gate_origin: gateOrigin, session_id: session });
       setMsgs((m) => [...m, { from: 'bot', text: r.reply, draft: r.draft, refused: r.refused, fallback: r.fallback_reason }]);
       if (r.source === 'ai') setAi(true);
       else if (r.fallback_reason) setAi(false);
@@ -110,7 +111,6 @@ export default function Assistant({ role, open, flightId, date, rightOffset, onT
         </section>
       )}
       <div className="float" style={{ right: rightOffset }}>
-        <button type="button" className="round-btn" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Back to top of page" title="Back to top"><IconUp /></button>
         <button type="button" className="fab" onClick={onToggle} aria-expanded={open}><IconSpark />{open ? 'Close assistant' : 'Ask assistant'}</button>
       </div>
     </>

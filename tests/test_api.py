@@ -124,3 +124,8 @@ def test_planner_ticks_and_flags_are_saved():
     assert [r["id"] for r in client.get("/api/v1/flights", params={"flagged": True}).json()["items"]] == ["AA1482"]
     client.put(f"{url}/flag", json={"flagged": False})
     assert client.get("/api/v1/flights", params={"flagged": True}).json()["total"] == 0
+
+
+def test_what_if_uses_the_flights_day_for_sample_flights():
+    r = client.post("/api/v1/predict", json={"flight_id": "AA1482", "date": "2015-12-21"}).json()
+    assert r["scheduled"]["date"] == "2015-12-21" and r["prediction"]["date"] == "2015-12-21"

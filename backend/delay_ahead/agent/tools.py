@@ -92,33 +92,40 @@ def get_flight_risk(airline: str, flight_number: str | int, on: date, role: str,
         # Facts the screen does not make obvious, so the reply adds something
         "delay_spreads_to": a["impact"],
         "this_plane_today": a["plane_today"],
-        "priority_today": _priority_rank(a["id"], on),
-        "best_nearby_departure": _best_nearby(flight, on),
+        **({"priority_today": rank} if (rank := _priority_rank(a["id"], on)) else {}),
+        **({"best_nearby_departure": best} if (best := _best_nearby(flight, on)) else {}),
         **({"passengers_connecting_under_45_min": sum(c["tight"] for c in a["connections"])} if role == "gate" else {}),
         "recommended_actions": a["gate_actions"] if role == "gate" else a["planner_actions"],
     }
 
 
-def _priority_rank(flight_id: str, on: date) -> dict:
+def _priority_rank(flight_id: str, on: date) -> dict | None:
+    """None when the flight does not fly on `on` (e.g. "what about tomorrow?" about a dated flight id)."""
     rows = sorted(service.filter_flights(on), key=service.SORT_KEYS["priority"], reverse=True)
-    rank = next(i for i, r in enumerate(rows, 1) if r["id"] == flight_id)
-    return {"rank": rank, "of_flights_today": len(rows), "note": "ranked by risk times the later flights a delay would spread to"}
+    rank = next((i for i, r in enumerate(rows, 1) if r["id"] == flight_id), None)
+    return rank and {"rank": rank, "of_flights_today": len(rows), "note": "ranked by risk times the later flights a delay would spread to"}
 
 
-def _best_nearby(flight: dict, on: date) -> dict:
-    best = service.predict(flight)["best_nearby"]
-    return {"departure_hour": f"{best['hour']:02d}:00", "risk_tier": best["risk_tier"]}
+def _best_nearby(flight: dict, on: date) -> dict | None:
+    """Safest departure time near the real one, scored on `on`. None when `on` is not the flight's own date."""
+    if flight.get("DATE", on) != on:
+        return None
+    best = service.predict(flight, ref=on)["best_nearby"]
+    m = best["minutes"]
+    day = " the day before" if m < 0 else " the next day" if m >= 1440 else ""
+    return {"departure_time": f"{(m % 1440) // 60:02d}:{m % 60:02d}{day}", "risk_tier": best["risk_tier"]}
 
 
 # --- Tool 2: one airport or the whole network --------------------------------
-def get_airport_summary(airport: str | None, on: date, role: str) -> dict:
+def get_airport_summary(airport: str | None, on: date, role: str, gate_origin: str | None = None) -> dict:
     """Risk overview for departures from one airport, or the whole network if airport is None."""
     if err := _out_of_range("airport_summary", on):
         return err
     if role == "gate" and not airport:
         # A gate agent's "all flights" means their own departures in the next few hours
         g = GATE_SCOPE
-        scope, rows = g["origin"], service.filter_flights(on, airline=g["airline"], origin=g["origin"], dep_from=g["dep_from"], dep_to=g["dep_to"])
+        scope = (gate_origin or g["origin"]).upper()
+        rows = service.filter_flights(on, airline=g["airline"], origin=scope, dep_from=g["dep_from"], dep_to=g["dep_to"])
     else:
         scope = airport.upper() if airport else "NETWORK"
         rows = service.filter_flights(on, origin=scope if airport else None)

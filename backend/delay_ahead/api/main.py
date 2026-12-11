@@ -139,7 +139,7 @@ def action_log() -> list[dict]:
 @app.post("/api/v1/predict")
 def predict(req: PredictRequest) -> dict:
     """What-if simulator: re-score a flight at a new departure time (up to 12 h either way) or trip number."""
-    return aggregations.predict(flight_or_404(req.flight_id), req.shift_minutes, req.leg_of_day)
+    return aggregations.predict(flight_or_404(req.flight_id), req.shift_minutes, req.leg_of_day, in_range(req.date) if req.date else None)
 
 
 log = logging.getLogger("delay_ahead.assistant")
@@ -160,6 +160,7 @@ def ask(req: AssistantRequest) -> dict:
         _agents[req.session_id] = DelayAheadAgent(req.role)
     agent = _agents[req.session_id]
     agent.set_role(req.role)
+    agent.gate_origin = req.gate_origin
     agent.focus(req.flight_id, on)
     out = agent.chat(req.message)
     if out["offline"]:

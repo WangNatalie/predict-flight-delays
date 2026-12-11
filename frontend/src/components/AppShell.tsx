@@ -17,6 +17,9 @@ interface AppState {
   setContextFlight: (id: string | null, date: string) => void;
   seed: WhatIfSeed | null;
   openWhatIf: (seed: WhatIfSeed) => void;
+  /** The gate agent's scope, with the airport picked in the profile menu */
+  gateScope: Meta["gate_scope"];
+  setGateOrigin: (code: string) => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -39,6 +42,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [context, setContext] = useState<{ id: string | null; date: string }>({ id: null, date: "" });
   const [seed, setSeed] = useState<WhatIfSeed | null>(null);
+  const [gateOrigin, setGateOrigin] = useState<string | null>(null);
 
   const setContextFlight = useCallback((id: string | null, date: string) => setContext({ id, date }), []);
   const switchRole = (r: Role) => {
@@ -61,8 +65,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
   if (!meta.data) return <main className="main note">Loading…</main>;
 
+  const gateScope = { ...meta.data.gate_scope, origin: gateOrigin ?? meta.data.gate_scope.origin };
   const state: AppState = {
     meta: meta.data,
+    gateScope,
+    setGateOrigin,
     role,
     openAssistant: () => setAskOpen(true),
     setPanelOpen,
@@ -83,6 +90,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Assistant role={role} open={askOpen}
           flightId={context.id}
           date={context.date || meta.data.replay.date}
+          gateOrigin={gateScope.origin}
           rightOffset={panelOpen && pathname === "/planner" ? 494 : 28}
           onToggle={() => { setAskOpen(!askOpen); setMenuOpen(false); }} />
       </div>

@@ -10,8 +10,8 @@ import Watchlist from "./Watchlist";
 
 /** Gate agent view: watchlist on the left, the selected flight's alert card on the right. */
 export default function GateView() {
-  const { meta, setContextFlight, openAssistant } = useApp();
-  const scope = meta.gate_scope, date = meta.replay.date;
+  const { meta, gateScope: scope, setContextFlight, openAssistant } = useApp();
+  const date = meta.replay.date;
   const airline = meta.airlines.find((a) => a.code === scope.airline)?.name ?? scope.airline;
   const airport = meta.airports.find((a) => a.code === scope.origin)?.name ?? scope.origin;
   const [q, setQ] = useState("");
@@ -20,9 +20,11 @@ export default function GateView() {
 
   const params = { date, airline: scope.airline, origin: scope.origin, dep_from: scope.dep_from, dep_to: scope.dep_to, q, sort: "departure" as const, order: "asc" as const };
   const list = useApi(() => api.flights(params), JSON.stringify(params));
-  const all = useApi(() => api.flights({ ...params, q: "" }), `${date}|all`);
+  const all = useApi(() => api.flights({ ...params, q: "" }), `${date}|${scope.origin}|all`);
   const flights = list.data?.items ?? [];
-  const selId = selected ?? (flights.find((f) => f.risk_tier === "High") ?? flights[0])?.id ?? null;
+  // A flight picked at another airport no longer counts after the airport changes
+  const picked = selected && all.data?.items.some((f) => f.id === selected) ? selected : null;
+  const selId = picked ?? (flights.find((f) => f.risk_tier === "High") ?? flights[0])?.id ?? null;
   const alert = useApi(() => api.alert(selId!, date), `${selId}`, !!selId);
 
   useEffect(() => { setContextFlight(selId, date); }, [selId, date, setContextFlight]);
@@ -49,7 +51,7 @@ export default function GateView() {
       {list.error && <div className="error">Can&apos;t load flight data right now. Try again in a minute.</div>}
       <div className="split">
         <Watchlist flights={list.data?.items ?? null} selectedId={selId} q={q} onQuery={setQ} onSelect={setSelected} />
-        {alert.data && (
+        {alert.data && alert.data.id === selId && (
           <AlertCard alert={alert.data} done={done} onToggleTask={(i) => toggle(alert.data!.id, i)} onDraftAnnouncement={openAssistant} />
         )}
       </div>

@@ -249,3 +249,24 @@ def test_what_to_do_gives_only_the_ordered_steps():
     steps = out["data"]["recommended_actions"]
     assert out["reply"].endswith("\n".join(f"{i}. {a}" for i, a in enumerate(steps, 1)))
     assert "SHOULD NOT BE USED" not in out["reply"] and len(client.calls) == 1  # router only, no responder call
+
+
+def test_gate_summary_follows_the_picked_airport():
+    assert get_airport_summary(None, TODAY, "gate")["scope"] == "ORD"
+    assert get_airport_summary(None, TODAY, "gate", "lga")["scope"] == "LGA"
+
+
+def test_flight_facts_skip_days_the_flight_does_not_fly():
+    from delay_ahead.agent.tools import _best_nearby, _priority_rank
+    assert _priority_rank("not-a-flight", TODAY) is None
+    f = {**aggregations.get_flight("AA1482"), "DATE": date(2015, 12, 16)}
+    assert _best_nearby(f, TODAY) is None
+
+
+def test_priority_question_only_when_not_about_the_open_flight():
+    from delay_ahead.agent.agent import _PRIORITY_RE, _THIS_FLIGHT_RE
+    def asks_for_list(m):
+        return bool(_PRIORITY_RE.search(m)) and not _THIS_FLIGHT_RE.search(m)
+    assert asks_for_list("Which flights should I handle first?")
+    assert not asks_for_list("Which flight brings this plane in?")
+    assert not asks_for_list("Why is this one the most urgent?")

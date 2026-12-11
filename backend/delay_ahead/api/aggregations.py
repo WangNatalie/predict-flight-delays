@@ -314,9 +314,10 @@ def _score_minutes(f: dict, ref: date, minutes: list[int], leg: int) -> list:
     return out
 
 
-def predict(f: dict, shift: int = 0, leg: int | None = None) -> dict:
-    """What-if scoring: the scheduled flight vs. the same flight moved by `shift` minutes and/or flown as another trip of the day."""
-    ref = f.get("DATE", REPLAY_DATE)
+def predict(f: dict, shift: int = 0, leg: int | None = None, ref: date | None = None) -> dict:
+    """What-if scoring: the scheduled flight vs. the same flight moved by `shift` minutes and/or flown as another trip of the day.
+    `ref` is the flight's day; only used for sample flights, which fly every day and have no DATE."""
+    ref = f.get("DATE") or ref or REPLAY_DATE
     dep0 = hhmm_to_minutes(f["SCHEDULED_DEPARTURE"])
     dep_min = dep0 + shift
     on = ref + timedelta(days=dep_min // 1440)

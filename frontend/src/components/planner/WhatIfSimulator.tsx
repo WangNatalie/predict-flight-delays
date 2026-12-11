@@ -53,12 +53,12 @@ export default function WhatIfSimulator() {
     if (!ready) return;
     let stale = false;
     const t = window.setTimeout(() => {
-      api.predict({ flight_id: flightId, shift_minutes: mins - dep0, leg_of_day: leg })
+      api.predict({ flight_id: flightId, date: flightDate, shift_minutes: mins - dep0, leg_of_day: leg })
         .then((p) => { if (!stale) { setPred(p); setError(null); } })
         .catch((e: Error) => { if (!stale) setError(e.message); });
     }, 120);
     return () => { stale = true; window.clearTimeout(t); };
-  }, [ready, flightId, mins, dep0, leg]);
+  }, [ready, flightId, flightDate, mins, dep0, leg]);
 
   const pickFlight = (id: string) => { setFlight(null); setPred(null); setFlightDate(meta.replay.date); setFlightId(id); };
   const reset = () => { if (flight) { setMins(dep0); setLeg(flight.leg_of_day); } };
@@ -170,7 +170,7 @@ export default function WhatIfSimulator() {
                   return <span key={c.minutes} style={{ color: on ? 'var(--ink)' : undefined, fontWeight: on ? 600 : 400 }}>{String(c.hour).padStart(2, '0')}</span>;
                 })}
               </div>
-              <p className="note" style={{ fontSize: 12, marginTop: 10 }}>From 00:00 to 05:00: few flights leave then, so those estimates are less certain.</p>
+              <p className="note" style={{ fontSize: 12, marginTop: 10 }}>Fr 00:00 to 05:00: few flights leave then, so those estimates are less certain.</p>
             </section>
 
             <section className="card card-pad">

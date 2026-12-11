@@ -29,7 +29,9 @@ from delay_ahead.config import agent_config
 
 INTENTS = ("flight_risk", "airport_summary", "general")
 # "Which flights should I handle first?" asks for the network list, even with a flight open
-_PRIORITY_RE = re.compile(r"\b(which flights?|handle first|prioriti[sz]e|most urgent)\b", re.I)
+_PRIORITY_RE = re.compile(r"\b(which flights|flights\b.*\bfirst|prioriti[sz]e\b.*\bflights|most urgent flights)\b", re.I)
+# "this", "it", "why": the message is about the open flight, even if it says "which flights"
+_THIS_FLIGHT_RE = re.compile(r"\b(this|it|why)\b", re.I)
 _ACTIONS_RE = re.compile(r"\b(what should (i|we) do|do first|first steps?|next steps?|actions?|what to do)\b", re.I)
 
 # --- Regex backup for the router ------------------------------------------------
@@ -150,6 +152,7 @@ class DelayAheadAgent:
         self.client = client or OpenAI(base_url=self.cfg["base_url"], api_key=api_key() or "missing",
                                        timeout=30, max_retries=0)
         self.today = today or REPLAY_DATE  # "Today" in the demo is a replay date
+        self.gate_origin: str | None = None  # the gate agent's airport picked in the web app
         self.reset()
 
     # Public methods ---------------------------------------------------------------
@@ -279,7 +282,7 @@ class DelayAheadAgent:
         if followup:
             intent = last["kind"]
         day = day or (last["date"] if last and no_new_subject else self.today)
-        if _PRIORITY_RE.search(message) and not route["flight_number"]:
+        if _PRIORITY_RE.search(message) and not route["flight_number"] and not _THIS_FLIGHT_RE.search(message):
             intent = "airport_summary"
         # With a flight open in the app, a question without a subject is about that flight
         elif (intent == "general" and no_new_subject and last and last.get("flight_id")
@@ -308,7 +311,7 @@ class DelayAheadAgent:
             airport = route["airport"]
             if followup and not airport:
                 airport = last.get("airport")
-            data = get_airport_summary(airport, day, self.role)
+            data = get_airport_summary(airport, day, self.role, self.gate_origin)
             self.last_query = {"kind": intent, "airport": airport, "date": day}
 
         else:
