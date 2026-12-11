@@ -59,3 +59,28 @@ def test_assistant_guardrails():
     assert r["refused"]
     r = client.post("/api/v1/assistant", json={"role": "gate", "message": "Draft an announcement", "flight_id": "AA1482"}).json()
     assert not r["refused"] and "1482" in r["draft"]
+
+
+def test_gate_checklist_ticks_are_saved():
+    url = "/api/v1/flights/AA1482/actions"
+    assert client.put(f"{url}/0", json={"done": True}).status_code == 200
+    a = client.get("/api/v1/flights/AA1482/alert", params={"date": "2015-12-17"}).json()
+    assert [t["index"] for t in a["done_actions"]] == [0] and a["done_actions"][0]["action"] == a["gate_actions"][0]
+    assert any(t["flight_id"] == "AA1482" for t in client.get("/api/v1/actions").json())
+    assert client.put(f"{url}/0", json={"done": False}).json() == {"done_actions": []}
+    assert client.put(f"{url}/99", json={"done": True}).status_code == 422
+
+
+def test_what_if_warns_about_the_planes_other_flights(monkeypatch):
+    from datetime import date
+    from delay_ahead.api import aggregations
+    leg = dict(AIRLINE="AA", TAIL_NUMBER="N1", DATE=date(2025, 12, 1))
+    prev = {**leg, "id": "p", "FLIGHT_NUMBER": 1, "ORIGIN_AIRPORT": "ORD", "DESTINATION_AIRPORT": "LGA", "SCHEDULED_DEPARTURE": 800, "SCHEDULED_ARRIVAL": 1100}
+    f = {**leg, "id": "f", "FLIGHT_NUMBER": 2, "ORIGIN_AIRPORT": "LGA", "DESTINATION_AIRPORT": "ORD", "SCHEDULED_DEPARTURE": 1200, "SCHEDULED_ARRIVAL": 1400}
+    nxt = {**leg, "id": "n", "FLIGHT_NUMBER": 3, "ORIGIN_AIRPORT": "ORD", "DESTINATION_AIRPORT": "LGA", "SCHEDULED_DEPARTURE": 1500, "SCHEDULED_ARRIVAL": 1800}
+    monkeypatch.setattr(aggregations.scorer, "flights", lambda on: [prev, f, nxt])
+    on = date(2025, 12, 1)
+    assert aggregations.aircraft_conflicts(f, on, 12 * 60, 14 * 60) == []
+    assert "11:30 at the earliest" in aggregations.aircraft_conflicts(f, on, 11 * 60, 13 * 60)[0]
+    assert "must land by 14:30" in aggregations.aircraft_conflicts(f, on, 13 * 60, 15 * 60)[0]
+    assert aggregations.aircraft_conflicts(f, date(2025, 12, 2), 11 * 60, 13 * 60) == []

@@ -1,0 +1,51 @@
+{
+  "rows": {
+    "train": 3520630,
+    "val": 1091411,
+    "test": 1101967
+  },
+  "sample": 500000,
+  "features": "numeric only (NUM_FEATURES)",
+  "risk_bands": [
+    0.15,
+    0.29
+  ],
+  "models": {
+    "naive_bayes": {
+      "train_rows": 3520630,
+      "pr_auc": 0.24909680316081867,
+      "roc_auc": 0.6291409240493979,
+      "high_share": 0.07030519062730553,
+      "high_precision": 0.2985388646513669,
+      "high_recall": 0.11889988433363322,
+      "seconds": 18
+    },
+    "random_forest": {
+      "train_rows": 500000,
+      "pr_auc": 0.2632258520380647,
+      "roc_auc": 0.6468139959805683,
+      "high_share": 0.044494980339701645,
+      "high_precision": 0.33714716919562737,
+      "high_recall": 0.08498136486312813,
+      "seconds": 58
+    },
+    "linear_svm": {
+      "train_rows": 500000,
+      "pr_auc": 0.2632629115605625,
+      "roc_auc": 0.6413093928137246,
+      "high_share": 0.1008042890576578,
+      "high_precision": 0.3126310956672038,
+      "high_recall": 0.17852718159619585,
+      "seconds": 6
+    },
+    "neural_network": {
+      "train_rows": 500000,
+      "pr_auc": 0.2542619998474882,
+      "roc_auc": 0.6393029080505558,
+      "high_share": 0.003557275308607245,
+      "high_precision": 0.35127551020408165,
+      "high_recall": 0.007078781647603136,
+      "seconds": 33
+    }
+  }
+}

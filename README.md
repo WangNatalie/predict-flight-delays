@@ -1,139 +1,149 @@
 # Delay Ahead
 
-Delay Ahead predicts the risk that a scheduled U.S. domestic flight arrives **15 or more minutes late** (the DOT on-time standard). It gives each flight a **Low**, **Medium**, or **High** risk tier, the top 3 reasons, and a list of recommended actions.
+Delay Ahead predicts the risk that a scheduled U.S. domestic flight arrives **15 or more minutes late** (the DOT on-time standard). It uses only data that is known before departure. For each flight it gives a calibrated probability, a **Low**, **Medium**, or **High** risk tier, the top 3 reasons, and a list of recommended actions.
 
 One shared model serves two views in one web app:
 
 - **Operations Planner** (desktop): day picker, KPI cards with actions (including a step-by-step review of high-risk flights), a clickable risk heatmap (airport × hour), a sortable flight list with a detail drawer, and a what-if simulator.
 - **Gate Agent** (desktop): a departures watchlist with high-risk flights pinned, and an alert card with the risk tier, the reasons, and the action checklist.
 
-Switch roles from the profile button in the bottom-left of the sidebar. A guardrailed assistant pop-up explains a flight's score or drafts a passenger announcement.
+Switch roles from the profile button in the bottom-left of the sidebar. A guardrailed assistant pop-up explains a flight's score or drafts a passenger announcement. It does not give delay minutes, exact times or rebooking advice.
 
-Full requirements: [`delay_ahead_prd.md`](delay_ahead_prd.md). Training plan: [`docs/training_plan.md`](docs/training_plan.md).
+The demo shows the **American Airlines (AA)** network. The demo "today" is Mon 1 Dec 2025, 16:40. The gate view lists AA departures from Chicago O'Hare (ORD), because the DOT data has no gate numbers.
 
-Dataset: [2015 Flight Delays and Cancellations](https://www.kaggle.com/datasets/usdot/flight-delays) (U.S. DOT, CC0).
+## Local quick start
 
-## Architecture
+The trained model (`models/final/`) and the scored demo flights (`data/processed/*.parquet`) are in git. You do not need to download data or train to run the app.
 
-```
-┌──────────────────────── offline (Python) ────────────────────────┐
- Kaggle CSV → Parquet → clean → split → features → train → models/
-                                                  → evaluate → reports/
- models/ → batch_score → data/processed/ (scored flights, Parquet/SQLite)
-└──────────────────────────────────────────────────────────────────┘
+Requirements: Python 3.11+, Node 20+.
 
-┌──────────────────────── online ──────────────────────────────────┐
- FastAPI (src/delay_ahead/api, /api/v1)  ←── HTTP ──  Next.js (app/)
-   POST /predict                    live score, what-if simulator    /planner
-   GET  /dashboard/summary          KPIs + heatmap                   /planner/what-if
-                                                                     /gate
-   GET  /flights                    flight table + watchlist
-   GET  /flights/{id}/alert         flight drawer + gate agent alert card
-   GET  /meta                       airlines, airports, risk bands, demo date
-   POST /assistant                  guardrailed assistant (no minutes, no rebooking)
-└──────────────────────────────────────────────────────────────────┘
-```
-
-The front end does not load the model. It only calls the API, so both views always give the same answer for the same flight.
-
-## Folder structure
-
-```
-predict-flight-delays/
-├── delay_ahead_prd.md          Product requirements
-├── docs/training_plan.md       Model training plan
-├── configs/default.yaml        Settings: paths, split, model, risk-tier limits
-├── data/                       raw/, interim/, processed/ (not in git)
-├── models/                     Saved models and encoders (not in git)
-├── notebooks/                  Data exploration
-├── reports/                    Metrics and figures
-├── src/delay_ahead/            Python backend package
-│   ├── data/                   download (CSV → Parquet), clean, split
-│   ├── features/               Feature building and encoders
-│   ├── models/                 Baselines and the production model
-│   ├── training/               Training
-│   ├── evaluation/             Metrics and model-vs-baseline comparison
-│   ├── inference/              predict, explain (SHAP), actions, batch_score
-│   ├── api/                    FastAPI app, schemas, dashboard aggregations
-│   └── agent/                  LLM chat assistant (Groq): router, tools, terminal tester
-├── app/                        Next.js + Tailwind web app
-│   └── src/
-│       ├── app/                /planner, /planner/what-if, /gate (/ redirects to /planner)
-│       ├── components/         AppShell (sidebar, role switch, assistant), planner/, gate/
-│       └── lib/                api.ts (client + base URL), types.ts, format.ts
-└── tests/
-```
-
-## Setup
-
-Backend (Python 3.11+):
 ```bash
+# 1. Backend
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
+uvicorn delay_ahead.api.main:app --reload        # API on http://localhost:8000 (docs at /docs)
+
+# 2. Frontend (in a second terminal)
+cd app
+npm install
+npm run dev                                      # Web app on http://localhost:3000
 ```
 
-Frontend (Node 20+):
-```bash
-cd app && npm install
-```
+The web app calls `http://localhost:8000` by default. To use a different API, set `NEXT_PUBLIC_API_URL`.
 
-To download the data, you need a Kaggle account and an API token (see the [kagglehub docs](https://github.com/Kaggle/kagglehub)).
+Optional, for the LLM chat: copy `.env.example` to `.env` and set `GROQ_API_KEY` (from console.groq.com), then restart the API. Without a key, the chat uses rule-based replies.
 
-## Run
+Run tests with `pytest`. The tests use 66 sample flights (`DELAY_AHEAD_SAMPLE=1`), not the real model.
+
+## Data
+
+| Use | Source | Rows |
+|---|---|---|
+| Training, validation, test | [2015 Flight Delays and Cancellations](https://www.kaggle.com/datasets/usdot/flight-delays) (U.S. DOT, CC0), all airlines | 5.71M completed flights (18.9% late) |
+| Demo flights in the app | [BTS On-Time Reporting](https://transtats.bts.gov/) monthly files, Dec 2025 – Feb 2026, AA mainline only | 229,417 flights over 90 days |
+
+- **Target:** `IS_DELAYED` = arrival delay ≥ 15 minutes. Cancelled and diverted flights are removed.
+- **No leakage:** all post-departure columns (actual times, delay causes, taxi times, `CANCELLED`, `DIVERTED`) are removed. Tail-number ground time is also removed, because aircraft swaps on bad days leak the outcome.
+- **October 2015 airport codes:** the source uses numeric DOT IDs for October. They are mapped back to airport codes (all 307 IDs mapped, 0 rows dropped).
+- **Split by week blocks:** week number mod 5 → 0–2 train (3.52M), 3 validation (1.09M), 4 test (1.10M). Each set has flights from every season.
+- **No weather data** (out of scope for v1, see PRD).
+
+### Retrain from raw data
+
+If you'd like to retrain from the dataset on Kaggle, you need a Kaggle account and an API token (see the [kagglehub docs](https://github.com/Kaggle/kagglehub)).
 
 ```bash
 python -m delay_ahead.data.download              # 1. Get raw data, convert to Parquet
 python -m delay_ahead.data.clean                 # 2. Clean, remove leakage columns
 python -m delay_ahead.data.split                 # 3. Split by week blocks
 python -m delay_ahead.features.build             # 4. Make features
-python -m delay_ahead.training.train             # 5. Train
-python -m delay_ahead.evaluation.evaluate        # 6. Compare with baselines
-# 7. Score the demo flights (Dec 2025 – Feb 2026). First download the 3 BTS monthly zips
+python -m delay_ahead.training.train             # 5. Train (writes models/<run>/)
+python -m delay_ahead.evaluation.evaluate        # 6. Compare with baselines on test
+python -m delay_ahead.evaluation.compare_models  # 7. Optional: other model types
+# 8. Score the demo flights. First download the 3 BTS monthly zips
 #    (URL in src/delay_ahead/data/bts.py) to data/raw/bts/
 python -m delay_ahead.data.bts
 python -m delay_ahead.inference.batch_score --flights data/interim/bts_flights.parquet
-
-uvicorn delay_ahead.api.main:app --reload        # API on http://localhost:8000
-cd app && npm run dev                            # Web app on http://localhost:3000
 ```
 
-Run tests with `pytest`.
+`data.sample_fraction` in `configs/default.yaml` uses a smaller sample for development. Set it to 1.0 for a full run. The app loads the model from `models/final/`, so copy a new run there to use it.
 
-## Web app data
+## Model
 
-After step 7, the API serves AA flights from Dec 1, 2025 to Feb 28, 2026 through `ModelScorer` and runs the model live for what-if changes. Without `data/processed/scored_flights.parquet` (or with `DELAY_AHEAD_SAMPLE=1`, as in the tests), it serves **66 sample flights** from `src/delay_ahead/api/sample_data/` through `SampleScorer`. Risk tiers come from `risk_bands` in `models/final/config.yaml`.
+**LightGBM** (gradient-boosted decision trees), binary objective, no class weights, early stopping on validation. An **isotonic regression** fit on validation calibrates the output, so a score of 0.30 means about 30% of such flights arrive late.
 
-The demo "today" is Mon 1 Dec 2025, 16:40 (`demo.today` in `configs/default.yaml`). The planner sees the American Airlines network. The DOT data has no gate numbers, so the gate view lists American's departures from O'Hare.
+26 pre-departure features:
+
+- **Categories:** airline, origin, destination, route.
+- **Time:** month, day of week, departure and arrival hour (with sin/cos versions), days to / since the nearest federal holiday (capped at 7).
+- **Flight:** distance, scheduled time, leg number of the aircraft's day, schedule padding (scheduled time − route median).
+- **Congestion:** scheduled departures / arrivals in the same airport-hour, and that count ÷ the airport's 90th-percentile hour.
+- **History:** route, origin, destination and airline delay rates (target-encoded out of fold on train).
+
+**Risk tiers** (calibrated probability, frozen on validation): Low < 0.15 ≤ Medium < 0.29 ≤ High. High is about the top 10% of flights.
+
+**Reasons:** TreeSHAP values (LightGBM `pred_contrib`) are grouped into 9 feature groups. The top 3 become plain-English text.
+
+Final model: run `20261128-180629`, saved in `models/final/`.
+
+## Results
+
+All numbers are on the **2015 test weeks** (1,101,967 flights, 17.7% late), evaluated once. PR-AUC is the main metric, because only about 1 in 5 flights is late. A random model has PR-AUC ≈ 0.18 and ROC-AUC 0.50.
+
+| Model | ROC-AUC | PR-AUC | Brier |
+|---|---|---|---|
+| **LightGBM + isotonic (final)** | **0.668** | **0.291** | **0.138** |
+| Logistic regression baseline | 0.642 | 0.265 | 0.140 |
+| Route delay-rate baseline | 0.582 | 0.223 | 0.144 |
+
+Risk tiers on test (final model):
+
+| Tier | Share of flights | Late rate | Share of all late flights |
+|---|---|---|---|
+| Low | 39.7% | 9.5% | 21.3% |
+| Medium | 50.9% | 20.8% | 59.9% |
+| High | 9.4% | 35.2% | 18.7% |
+
+High-risk flights are late 2× as often as the average flight. Low-risk flights are late about half as often.
+
+Other model types (numeric features only, isotonic calibration, `python -m delay_ahead.evaluation.compare_models`):
+
+| Model | Train rows | ROC-AUC | PR-AUC |
+|---|---|---|---|
+| Random forest | 500k sample | 0.647 | 0.263 |
+| Linear SVM | 500k sample | 0.641 | 0.263 |
+| Neural network (MLP 64-32) | 500k sample | 0.639 | 0.254 |
+| Naive Bayes | all 3.52M | 0.629 | 0.249 |
+
+Limits:
+
+- ROC-AUC is below the PRD target of 0.70. Without weather and live data, schedule features alone predict delays only moderately well.
+- A purged validation (train without the weeks next to validation) gives ROC-AUC 0.643. Expect real performance between 0.643 and 0.668.
+- Above 0.3, the model predicts slightly too low (predicted 0.33, actual 0.37).
+- Weakest slices: November and December (ROC-AUC 0.64) and AA.
+- **On the real Dec 2025 – Feb 2026 AA flights in the app** (220,118 completed, 23.9% late), the 2015 model, used without retraining, gives ROC-AUC 0.605, PR-AUC 0.317, Brier 0.178. The tiers still separate: Low 14.4% late, Medium 23.5%, High 35.0%.
+
+Full metrics, calibration bins and slices: [`reports/final/metrics.json`](reports/final/metrics.json) and [`reports/final/model_comparison.json`](reports/final/model_comparison.json).
 
 ## Chat assistant (LLM on Groq)
 
-The "Ask assistant" chat uses the agent in `src/delay_ahead/agent/` with `qwen/qwen3.8-27b` on Groq (settings: `agent:` in `configs/default.yaml`). Put your key (from console.groq.com) in a `.env` file at the repo root, then restart the API. `.env` is in `.gitignore`; a key set in the shell takes priority.
-
-```bash
-cp .env.example .env                             # then fill in GROQ_API_KEY=
-python -m delay_ahead.agent.cli                  # optional terminal tester: /role, /reset, exit
-```
+The "Ask assistant" chat uses the agent in `src/delay_ahead/agent/` with `qwen/qwen3.8-27b` on Groq (settings: `agent:` in `configs/default.yaml`). The key goes in `.env` at the repo root (git-ignored). A key set in the shell takes priority.
 
 Without a key, or when the API cannot be reached, the chat uses the rule-based replies in `api/assistant.py`. Gate announcement drafts always use the rule-based text.
 
 Each message goes through 4 steps:
+
 1. **Guardrail:** `guardrail()` from `api/assistant.py` refuses minutes, exact times and rebooking before the LLM runs.
 2. **Route:** the LLM returns JSON with the intent, flight, airport and date words; regex backs it up.
 3. **Act:** a tool in `agent/tools.py` gets the flight or airport from `api/aggregations.py`, so it shows the same numbers as the web app.
 4. **Respond:** the LLM writes the reply from the tool result only. The fixed actions from `inference/actions.py` are added by code.
 
-## Deploy
-
-The web app goes to Vercel. The API is too large for Vercel functions, so it runs from the `Dockerfile` on a container host such as Render.
-
-1. **API on Render:** New → Web Service → this repo → runtime Docker. Environment: `GROQ_API_KEY`, and `CORS_ORIGINS=https://<your-app>.vercel.app`.
-2. **Web app on Vercel:** import this repo, Root Directory `app`. Environment: `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com`.
-
-The image includes the scored demo flights (`data/processed/*.parquet`, in git). Anyone with the link can use the app and the Groq key.
-
 ## Cleanup
 
 ```bash
-rm -rf data/raw/* data/interim/* data/processed/* models/* .venv app/node_modules app/.next
+rm -rf .venv app/node_modules app/.next          # Installed packages and build output
+# Files from a retrain (keeps the model and demo files that are in git)
+rm -rf data/raw/bts data/raw/flights.csv data/raw/airlines.csv data/interim/*.parquet \
+       data/processed/features.parquet data/processed/encoders.joblib models/2026*
 ```
