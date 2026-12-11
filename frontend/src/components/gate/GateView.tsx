@@ -12,6 +12,8 @@ import Watchlist from "./Watchlist";
 export default function GateView() {
   const { meta, setContextFlight, openAssistant } = useApp();
   const scope = meta.gate_scope, date = meta.replay.date;
+  const airline = meta.airlines.find((a) => a.code === scope.airline)?.short ?? scope.airline;
+  const airport = meta.airports.find((a) => a.code === scope.origin)?.name ?? scope.origin;
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, DoneAction[]>>({});
@@ -42,9 +44,9 @@ export default function GateView() {
   return (
     <>
       <div className="eyebrow">{dateShort(date)} · {meta.replay.time}</div>
-      <h1 className="title">American departures at O&apos;Hare</h1>
-      <p className="lede">{total} departures in the next 4 hours. {highCount} need attention and are listed first.</p>
-      {list.error && <div className="error">Can&apos;t reach the API ({list.error}).</div>}
+      <h1 className="title">{airline} departures at {airport}</h1>
+      <p className="lede">{total} departures in the next {scope.window_hours} hours. {highCount} need attention and are listed first.</p>
+      {list.error && <div className="error">Can&apos;t load flight data right now. Try again in a minute.</div>}
       <div className="split">
         <Watchlist flights={list.data?.items ?? null} selectedId={selId} q={q} onQuery={setQ} onSelect={setSelected} />
         {alert.data && (

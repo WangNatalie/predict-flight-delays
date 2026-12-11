@@ -54,7 +54,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <main className="main">
         <div className="error">
-          Can&apos;t reach the API. Start it from the repo root: <code>uvicorn delay_ahead.api.main:app --reload --port 8000</code> ({meta.error})
+          Can&apos;t load flight data right now. Try again in a minute.
         </div>
       </main>
     );

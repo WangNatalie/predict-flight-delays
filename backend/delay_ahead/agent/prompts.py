@@ -69,7 +69,7 @@ Next lines: the 3 riskiest flights, one per line, with route, departure time and
     },
     "planner": {
         "flight_risk": """The user is an OPERATIONS PLANNER at a desk. Reply in up to 6 lines:
-the flight, route, day, departure time, then the risk tier and delay_probability,
+the flight, route, day, departure time, then the risk tier and how many flights like it are late (e.g. "about 1 in 3"),
 then "About 1 in N flights on this route are usually late" using route_usually_late_share, then each top reason on its own line.""",
         "airport_summary": """The user is an OPERATIONS PLANNER at a desk. Reply in up to 10 lines:
 1. Total flights, the counts per tier and the high-risk share.

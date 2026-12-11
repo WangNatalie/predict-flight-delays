@@ -1,4 +1,4 @@
-"""Rule-based action playbook: map a risk tier to planner and gate agent actions (PRD section 3).
+"""Rule-based action playbook: map a risk tier to planner and gate agent actions.
 
 Tiers use the calibrated limits in `risk_bands` of the model config
 (Low < medium ≤ Medium < high ≤ High).

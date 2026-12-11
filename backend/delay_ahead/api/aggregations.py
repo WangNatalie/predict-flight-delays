@@ -150,6 +150,7 @@ def dashboard_summary(on: date, airline: str | None, airport: str | None, hour: 
 
 
 MIN_TURN_MINUTES = 30
+NEARBY_HOURS = 4  # What-if: best departure hour within this many hours of the scheduled time
 
 
 def aircraft_conflicts(f: dict, on: date, dep_min: int, arr_min: int) -> list[str]:
@@ -193,8 +194,9 @@ def predict(f: dict, on: date, dep_hhmm: int | None, leg: int | None) -> dict:
     for h, ex in enumerate(hours):
         p = ex.probability
         curve.append({"hour": h, "delay_probability": p, "risk_tier": risk_tier(p)})
-    lo, hi = max(5, dep0 // 60 - 4), min(23, dep0 // 60 + 4)
+    lo, hi = max(5, dep0 // 60 - NEARBY_HOURS), min(23, dep0 // 60 + NEARBY_HOURS)
     best = min([c for c in curve if lo <= c["hour"] <= hi] or curve, key=lambda c: c["delay_probability"])
+    best = {**best, "window_hours": NEARBY_HOURS}
     al = AIRLINES[f["AIRLINE"]]
     return {
         "flight_summary": {"id": f["id"], "airline": f["AIRLINE"], "airline_short": al[1], "flight_number": f["FLIGHT_NUMBER"],

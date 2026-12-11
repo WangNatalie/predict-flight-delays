@@ -25,7 +25,7 @@ pip install -e ".[dev]"
 uvicorn delay_ahead.api.main:app --reload        # API on http://localhost:8000 (docs at /docs)
 
 # 2. Frontend (in a second terminal)
-cd app
+cd frontend
 npm install
 npm run dev                                      # Web app on http://localhost:3000
 ```
@@ -35,6 +35,16 @@ The web app calls `http://localhost:8000` by default. To use a different API, se
 Optional, for the LLM chat: copy `.env.example` to `.env` and set `GROQ_API_KEY` (from console.groq.com), then restart the API. Without a key, the chat uses rule-based replies.
 
 Run tests with `pytest`. The tests use 66 sample flights (`DELAY_AHEAD_SAMPLE=1`), not the real model.
+
+## Folders
+
+```
+backend/delay_ahead/   Python: data pipeline, model, FastAPI (api/), chat agent (agent/)
+frontend/              Next.js web app; pages in src/app/, UI in src/components/
+models/final/          The trained model the API loads
+data/processed/        Scored demo flights the API serves
+configs/  tests/  Dockerfile (API image)
+```
 
 ## Data
 
@@ -47,7 +57,7 @@ Run tests with `pytest`. The tests use 66 sample flights (`DELAY_AHEAD_SAMPLE=1`
 - **No leakage:** all post-departure columns (actual times, delay causes, taxi times, `CANCELLED`, `DIVERTED`) are removed. Tail-number ground time is also removed, because aircraft swaps on bad days leak the outcome.
 - **October 2015 airport codes:** the source uses numeric DOT IDs for October. They are mapped back to airport codes (all 307 IDs mapped, 0 rows dropped).
 - **Split by week blocks:** week number mod 5 → 0–2 train (3.52M), 3 validation (1.09M), 4 test (1.10M). Each set has flights from every season.
-- **No weather data** (out of scope for v1, see PRD).
+- **No weather data** (out of scope for v1).
 
 ### Retrain from raw data
 
@@ -62,7 +72,7 @@ python -m delay_ahead.training.train             # 5. Train (writes models/<run>
 python -m delay_ahead.evaluation.evaluate        # 6. Compare with baselines on test
 python -m delay_ahead.evaluation.compare_models  # 7. Optional: other model types
 # 8. Score the demo flights. First download the 3 BTS monthly zips
-#    (URL in src/delay_ahead/data/bts.py) to data/raw/bts/
+#    (URL in backend/delay_ahead/data/bts.py) to data/raw/bts/
 python -m delay_ahead.data.bts
 python -m delay_ahead.inference.batch_score --flights data/interim/bts_flights.parquet
 ```
@@ -118,7 +128,7 @@ Other model types (numeric features only, isotonic calibration, `python -m delay
 
 Limits:
 
-- ROC-AUC is below the PRD target of 0.70. Without weather and live data, schedule features alone predict delays only moderately well.
+- ROC-AUC is below the target of 0.70. Without weather and live data, schedule features alone predict delays only moderately well.
 - A purged validation (train without the weeks next to validation) gives ROC-AUC 0.643. Expect real performance between 0.643 and 0.668.
 - Above 0.3, the model predicts slightly too low (predicted 0.33, actual 0.37).
 - Weakest slices: November and December (ROC-AUC 0.64) and AA.
@@ -128,7 +138,7 @@ Full metrics, calibration bins and slices: [`reports/final/metrics.json`](report
 
 ## Chat assistant (LLM on Groq)
 
-The "Ask assistant" chat uses the agent in `src/delay_ahead/agent/` with `qwen/qwen3.8-27b` on Groq (settings: `agent:` in `configs/default.yaml`). The key goes in `.env` at the repo root (git-ignored). A key set in the shell takes priority.
+The "Ask assistant" chat uses the agent in `backend/delay_ahead/agent/` with `qwen/qwen3.8-27b` on Groq (settings: `agent:` in `configs/default.yaml`). The key goes in `.env` at the repo root (git-ignored). A key set in the shell takes priority.
 
 Without a key, or when the API cannot be reached, the chat uses the rule-based replies in `api/assistant.py`. Gate announcement drafts always use the rule-based text.
 
@@ -142,7 +152,7 @@ Each message goes through 4 steps:
 ## Cleanup
 
 ```bash
-rm -rf .venv app/node_modules app/.next          # Installed packages and build output
+rm -rf .venv frontend/node_modules frontend/.next          # Installed packages and build output
 # Files from a retrain (keeps the model and demo files that are in git)
 rm -rf data/raw/bts data/raw/flights.csv data/raw/airlines.csv data/interim/*.parquet \
        data/processed/features.parquet data/processed/encoders.joblib models/2026*

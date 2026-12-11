@@ -1,4 +1,4 @@
-// Shapes returned by the FastAPI backend (src/delay_ahead/api/main.py).
+// Shapes returned by the FastAPI backend (backend/delay_ahead/api/main.py).
 
 export type Tier = 'Low' | 'Medium' | 'High';
 export type Role = 'planner' | 'gate';
@@ -9,7 +9,7 @@ export interface Meta {
   thresholds: { medium: number; high: number };
   threshold_definition: string;
   replay: { date: string; time: string };
-  gate_scope: { airline: string; origin: string; dep_from: number; dep_to: number };
+  gate_scope: { airline: string; origin: string; window_hours: number; dep_from: number; dep_to: number };
   flights: { id: string; label: string; airline: string }[];
   /** Dates with scored flights; null means any 2015 date (sample data). */
   dates: string[] | null;
@@ -98,7 +98,7 @@ export interface Prediction {
   recommended_actions: string[];
   model_input: Record<string, string | number>;
   hourly_curve: { hour: number; delay_probability: number; risk_tier: Tier }[];
-  best_nearby: { hour: number; delay_probability: number; risk_tier: Tier };
+  best_nearby: { hour: number; delay_probability: number; risk_tier: Tier; window_hours: number };
   aircraft_conflicts: string[];
 }
 

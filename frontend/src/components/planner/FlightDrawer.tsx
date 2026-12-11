@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from 'react';
-import { TIER_COLORS, dateShort, duration, oneIn, ordinal, pct, points, vsUsual } from '@/lib/format';
+import { TIER_COLORS, dateShort, duration, oneIn, ordinal, points, vsUsual } from '@/lib/format';
 import type { FlightAlert } from '@/lib/types';
 import { IconClose, IconLeft, IconRight } from '../Icons';
 import Reasons from '../Reasons';
@@ -87,11 +87,11 @@ export default function FlightDrawer({ alert: a, review, onClose, onTryTime, onA
             {showCalc && (
               <>
                 <p className="note" style={{ fontSize: 12, margin: '4px 0 6px', lineHeight: 1.5 }}>
-                  The model starts from its baseline of {pct(a.base_rate)}, then adds or takes away points for each fact about this flight (SHAP values).
+                  Each fact about this flight raises or lowers its risk.
                 </p>
                 {a.contributions.map((d) => (
                   <div key={d.feature} className="contrib">
-                    <span><span style={{ display: 'block' }}>{d.label}</span><span className="sub" style={{ fontSize: 11 }}>{d.column}</span></span>
+                    <span>{d.label}</span>
                     <span className="right" style={{ fontWeight: 600, color: d.impact > 0 ? '#A3341F' : d.impact < 0 ? '#1F6A43' : '#6B7080' }}>
                       {points(d.impact)} pts
                     </span>

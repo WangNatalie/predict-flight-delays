@@ -26,7 +26,7 @@ export default function FlightTable({ rows, activeId, reviewed, sort, order, onS
       <div id="flight-list" className="list-box">
         <div className="list-inner">
           <div className="cols thead" role="row">
-            <span />
+            <span role="columnheader" title="Reviewed" aria-label="Reviewed" className="check">✓</span>
             <span role="columnheader" aria-sort={ariaSort("flight")}><button type="button" onClick={() => onSort("flight", "asc")}>Flight{arrow("flight")}</button></span>
             <span>Route</span>
             <span role="columnheader" aria-sort={ariaSort("departure")}><button type="button" onClick={() => onSort("departure", "asc")}>Departs{arrow("departure")}</button></span>

@@ -237,3 +237,13 @@ def test_fallback_is_labeled_and_health_reports_it():
                                                "date": "2015-12-17", "session_id": "t3"}).json()
     assert r["source"] == "rules" and r["fallback_reason"] == "No API key is set"
     assert client.get("/api/v1/health").json()["assistant"]["mode"] == "rules"
+
+
+def test_what_to_do_gives_only_the_ordered_steps():
+    client = FakeClient({"intent": "general"}, reply="SHOULD NOT BE USED")
+    agent = DelayAheadAgent("gate", client=client, today=TODAY)
+    agent.focus("AA1482", TODAY)
+    out = agent.chat("What should I do first?")
+    steps = out["data"]["recommended_actions"]
+    assert out["reply"].endswith("\n".join(f"{i}. {a}" for i, a in enumerate(steps, 1)))
+    assert "SHOULD NOT BE USED" not in out["reply"] and len(client.calls) == 1  # router only, no responder call

@@ -28,6 +28,7 @@ from delay_ahead.inference.explain import one_in
 from delay_ahead.config import agent_config
 
 INTENTS = ("flight_risk", "airport_summary", "general")
+_ACTIONS_RE = re.compile(r"\b(what should (i|we) do|do first|first steps?|next steps?|actions?|what to do)\b", re.I)
 
 # --- Regex backup for the router ------------------------------------------------
 # Codes like AS, US, HA are also English words: with a space, match upper case only; "aa1482" may be lower case
@@ -188,6 +189,11 @@ class DelayAheadAgent:
 
         # Step 2: Act (run the tool; no LLM needed)
         intent, data, explain = self._act(route, message)
+
+        # "What should I do?" about one flight: only the fixed steps, so it does not repeat the risk explanation
+        if data and data.get("found") and data["kind"] == "flight_risk" and _ACTIONS_RE.search(message):
+            steps = "\n".join(f"{i}. {a}" for i, a in enumerate(data["recommended_actions"], 1))
+            return self._out(f"For this {data['prediction']['risk_tier'].lower()}-risk flight, do these in order:\n{steps}", intent, data, error=error)
 
         # Step 3: Respond (LLM writes from the tool result only)
         if error is None:

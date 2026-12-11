@@ -13,7 +13,7 @@ interface Props {
   onPeak: () => void;
 }
 
-/** Four KPIs, each with an action (PRD: total, high-risk count & share, average probability, riskiest hub/hour). */
+/** Four KPIs, each with an action (total, high-risk count & share, average probability, riskiest hub/hour). */
 export default function KpiStrip({ summary: s, reviewedCount, canReview, onSeeAll, onReview, onRiskiestFirst, onPeak }: Props) {
   const nHigh = s?.high_risk_count ?? 0;
   return (
@@ -21,7 +21,6 @@ export default function KpiStrip({ summary: s, reviewedCount, canReview, onSeeAl
       <div className="kpi">
         <div style={{ color: "var(--muted)" }}>Scheduled flights</div>
         <div className="kpi-value">{s?.total_flights ?? "—"}</div>
-        <span className="badge">{s?.airlines_count ?? 0} {s?.airlines_count === 1 ? "airline" : "airlines"}</span>
         <button type="button" className="pill-btn" onClick={onSeeAll}>See all flights →</button>
       </div>
       <div className="kpi">

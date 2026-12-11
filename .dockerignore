@@ -1,6 +1,6 @@
 .env
 .venv
-app
+frontend
 data
 !data/processed/scored_flights.parquet
 !data/processed/hourly_counts.parquet

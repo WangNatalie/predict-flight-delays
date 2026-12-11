@@ -1,4 +1,4 @@
-"""Request and response models for the API (see the sample /predict response in the PRD)."""
+"""Request and response models for the API."""
 from __future__ import annotations
 
 import datetime as dt

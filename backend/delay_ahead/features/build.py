@@ -1,4 +1,4 @@
-"""Make model features from the published schedule (see training plan section 3)."""
+"""Make model features from the published schedule."""
 
 import math
 

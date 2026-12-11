@@ -64,14 +64,14 @@ export default function AlertCard({ alert: a, done, onToggleTask, onDraftAnnounc
                 background: p.tight ? "var(--high-bg)" : "transparent", color: p.tight ? "var(--high-fg)" : undefined }}>
                 <span role="cell" style={{ flex: "1 1 130px" }}><b>{p.passenger}</b> · seat {p.seat}</span>
                 <span role="cell" style={{ flex: "1 1 200px" }}>{p.next_flight} to {p.next_destination}, departs {p.next_departure_label}</span>
-                <span role="cell" className="tabular" style={{ fontWeight: p.tight ? 700 : 400 }}>{p.connection_minutes} min{p.tight ? " · tight" : ""}</span>
+                <span role="cell" className="tabular" style={{ fontWeight: p.tight ? 700 : 400 }}>{p.connection_minutes} min</span>
               </div>
             ))}
           </div>
         )}
       </div>
       <p className="note" style={{ margin: 0, padding: "12px 24px", background: "#FAFAFB", borderTop: "1px solid var(--line-2)", fontSize: 12 }}>
-        A risk estimate, not a confirmed delay. Passengers are made-up sample data; their connecting flights are real American flights from the schedule. The DOT data has no gate numbers, so this lists every American departure from O&apos;Hare.
+        A risk estimate, not a confirmed delay. Passengers are made-up sample data; their connecting flights are real {a.airline_short} flights from the schedule. Gate numbers are not available, so this lists every {a.airline_short} departure from {a.origin_name}.
       </p>
     </section>
   );

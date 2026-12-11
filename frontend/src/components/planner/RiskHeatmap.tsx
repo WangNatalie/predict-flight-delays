@@ -33,7 +33,7 @@ export default function RiskHeatmap({ summary: s, thresholds, airport, hour, onP
         <div className="heat-grid">
           <span className="heat-hour" style={{ textAlign: "left", alignSelf: "end" }}>Departs at →</span>
           {s.heatmap.hours.map((h) => (
-            <span key={h} className="heat-hour">{h % 3 === 0 || h === 5 ? h12(h).replace(" ", "").toLowerCase() : ""}</span>
+            <span key={h} className="heat-hour">{h12(h).replace(" ", "").toLowerCase()}</span>
           ))}
           {s.heatmap.rows.map((r) => {
             const dim = airport !== "All" && airport !== r.airport;

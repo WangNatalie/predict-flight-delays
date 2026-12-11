@@ -37,6 +37,12 @@ risk_bands:
 demo:
   # "Today" in the app when it serves batch-scored flights (first scored date if not scored)
   today: 2025-12-01
+  time: "16:40"
+  # The DOT data has no gate numbers, so the gate agent sees one airline's departures from one airport
+  gate:
+    airline: AA
+    origin: ORD
+    window_hours: 4
 
 api:
   host: 0.0.0.0

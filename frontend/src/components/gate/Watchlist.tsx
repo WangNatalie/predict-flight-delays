@@ -12,7 +12,7 @@ interface Props {
   onSelect: (id: string) => void;
 }
 
-/** Upcoming departures by time, with High-risk flights pinned on top (PRD view B). */
+/** Upcoming departures by time, with High-risk flights pinned on top. */
 export default function Watchlist({ flights, selectedId, q, onQuery, onSelect }: Props) {
   const items = flights ?? [];
   const pinned = items.filter((f) => f.risk_tier === "High");

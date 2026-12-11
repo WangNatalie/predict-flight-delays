@@ -13,14 +13,6 @@ const LABELS: Record<string, string> = {
   ORIGIN_VOLUME: 'Busyness at origin', DEST_VOLUME: 'Busyness at destination', ROUTE_RATE: 'Route record', AIRLINE: 'Airline', DISTANCE: 'Distance',
 };
 const ORDER = ['DEP_HOUR', 'DAY_OF_WEEK', 'MONTH', 'LEG_OF_DAY', 'ORIGIN_VOLUME', 'DEST_VOLUME', 'ROUTE_RATE', 'AIRLINE', 'DISTANCE'];
-const CHANGED_KEYS: Record<string, (p: Prediction, ref: { date: string }) => boolean> = {
-  MONTH: (p) => p.model_input.MONTH !== parseDate(p.scheduled.date).getMonth() + 1,
-  DAY: (p) => `${p.model_input.MONTH}-${p.model_input.DAY}` !== `${parseDate(p.scheduled.date).getMonth() + 1}-${parseDate(p.scheduled.date).getDate()}`,
-  DAY_OF_WEEK: (p) => p.model_input.DAY_OF_WEEK !== weekdayIndex(p.scheduled.date) + 1,
-  SCHEDULED_DEPARTURE: (p) => p.model_input.SCHEDULED_DEPARTURE !== p.scheduled.scheduled_departure,
-  SCHEDULED_ARRIVAL: (p) => p.model_input.SCHEDULED_DEPARTURE !== p.scheduled.scheduled_departure,
-  LEG_OF_DAY: (p) => p.model_input.LEG_OF_DAY !== p.scheduled.leg_of_day,
-};
 
 export default function WhatIfSimulator() {
   const { meta, seed, setContextFlight } = useApp();
@@ -87,13 +79,13 @@ export default function WhatIfSimulator() {
     <>
       <div className="eyebrow">Planner tool</div>
       <h1 className="title">What-if simulator</h1>
-      <p className="lede">Change a flight&apos;s schedule inputs and the model re-scores it. Only schedule fields can change; route, airline and distance stay fixed because they define the flight.</p>
-      {error && <div className="error">Can&apos;t reach the API ({error}).</div>}
+      <p className="lede">Try a different date, departure time or trip of the day for a flight and see how its delay risk changes. The route, airline and distance stay the same.</p>
+      {error && <div className="error">Can&apos;t load flight data right now. Try again in a minute.</div>}
 
       <div className="split">
-        <section className="card inputs" aria-label="Inputs">
+        <section className="card inputs" aria-label="Schedule changes">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2 className="h2">Inputs</h2>
+            <h2 className="h2">Change the schedule</h2>
             <button type="button" className="pill-btn" style={{ marginTop: 0, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36 }} onClick={reset}>
               <IconReset />Reset to real schedule
             </button>
@@ -113,7 +105,7 @@ export default function WhatIfSimulator() {
               <div className="info-tile"><span className="sub">Distance · flight time</span><b style={{ fontWeight: 500 }}>{flight.distance} mi · {duration(flight.scheduled_time)}</b></div>
             </div>
           )}
-          <label className="field">Date <span className="sub">Any day in the schedule. Sets MONTH, DAY and DAY_OF_WEEK.</span>
+          <label className="field">Date <span className="sub">Any day in the schedule.</span>
             <input type="date" min={meta.dates?.[0] ?? "2015-01-01"} max={meta.dates?.at(-1) ?? "2015-12-31"} value={date}
               onChange={(e) => e.target.value && (meta.dates ? meta.dates.includes(e.target.value) : in2015(e.target.value)) && setDate(e.target.value)} />
           </label>
@@ -136,7 +128,7 @@ export default function WhatIfSimulator() {
           <div>
             <label htmlFor="leg" className="range-head">Plane&apos;s trip number that day <b>{ordinal(leg)}</b></label>
             <input id="leg" type="range" min={1} max={6} step={1} value={leg} onChange={(e) => setLeg(+e.target.value)} />
-            <div className="note" style={{ fontSize: 12 }}>Counted from TAIL_NUMBER. Later trips inherit earlier delays.</div>
+            <div className="note" style={{ fontSize: 12 }}>Later trips of the day pick up delays from earlier ones.</div>
           </div>
         </section>
 
@@ -154,10 +146,10 @@ export default function WhatIfSimulator() {
               <div style={{ flex: '1 1 160px', background: tone?.bg ?? '#fff', color: tone?.fg ?? 'var(--ink)', boxShadow: 'none' }}>
                 <div className="note">Difference</div>
                 <div className="big" style={{ marginTop: 4 }}>{delta === 0 ? '0' : delta > 0 ? `+${delta}` : `−${-delta}`}</div>
-                <div className="note" style={{ fontSize: 12 }}>percentage points</div>
+                <div className="note" style={{ fontSize: 12 }}>points</div>
               </div>
               <p style={{ flex: '1 1 100%', padding: '12px 22px', borderTop: '1px solid var(--line-2)', color: 'var(--ink-2)' }}>
-                {sentence} <b>Lowest risk within 4 hours of the real time: {String(pred.best_nearby.hour).padStart(2, '0')}:00 ({pct(pred.best_nearby.delay_probability)}).</b>
+                {sentence} <b>Lowest risk within {pred.best_nearby.window_hours} hours of the real time: {String(pred.best_nearby.hour).padStart(2, '0')}:00 ({pct(pred.best_nearby.delay_probability)}).</b>
               </p>
               {pred.aircraft_conflicts.map((c) => (
                 <p key={c} role="alert" className="error" style={{ flex: '1 1 100%', margin: '0 22px 14px' }}><b>Schedule conflict:</b> {c}</p>
@@ -189,19 +181,19 @@ export default function WhatIfSimulator() {
               <div className="axis">
                 {pred.hourly_curve.map((c) => <span key={c.hour} style={{ color: c.hour === Math.floor(mins / 60) ? 'var(--ink)' : undefined, fontWeight: c.hour === Math.floor(mins / 60) ? 600 : 400 }}>{String(c.hour).padStart(2, '0')}</span>)}
               </div>
-              <p className="note" style={{ fontSize: 12, marginTop: 10 }}>Faded bars before 05:00: few flights leave then in the 2015 data, so those scores are less certain.</p>
+              <p className="note" style={{ fontSize: 12, marginTop: 10 }}>Faded bars before 05:00: few flights leave that early, so those estimates are less certain.</p>
             </section>
 
             <section className="card card-pad">
-              <h2 className="h2">How each input moves the score</h2>
-              <p className="note" style={{ marginTop: 4 }}>Every flight starts from the model baseline of {pct(pred.base_rate)}. Each input adds or removes percentage points (SHAP values).</p>
+              <h2 className="h2">What changes the risk</h2>
+              <p className="note" style={{ marginTop: 4 }}>Each fact about the flight raises or lowers its risk. Red raises it, green lowers it.</p>
               <div className="breakdown">
-                <span className="head">Input</span><span className="head right">As scheduled</span><span className="head right">Your change</span><span className="head right">Shift</span>
+                <span className="head">Factor</span><span className="head right">As scheduled</span><span className="head right">Your change</span><span className="head right">Shift</span>
                 {ORDER.map((k) => {
                   const c = pred.contributions.find((x) => x.feature === k)!;
                   const d = c.changed - c.scheduled;
                   return [
-                    <span key={`${k}l`}><span style={{ display: 'block' }}>{LABELS[k]}</span><span className="sub" style={{ fontSize: 11 }}>{c.column}</span></span>,
+                    <span key={`${k}l`}>{LABELS[k]}</span>,
                     <span key={`${k}a`} className="right tabular">{points(c.scheduled)} pts</span>,
                     <span key={`${k}b`} className="right tabular" style={{ fontWeight: 600 }}>{points(c.changed)} pts</span>,
                     <span key={`${k}d`} className="right" style={{ fontWeight: 600, color: Math.abs(d) < 0.005 ? '#6B7080' : d < 0 ? '#1F6A43' : '#A3341F' }}>{Math.abs(d) < 0.005 ? '—' : points(d)}</span>,
@@ -214,23 +206,6 @@ export default function WhatIfSimulator() {
               </div>
             </section>
 
-            <section className="card card-pad">
-              <h2 className="h2">Row sent to the model</h2>
-              <p className="note" style={{ marginTop: 4 }}>Same columns as flights.csv. Changed values are highlighted.</p>
-              <div className="inputs-grid">
-                {Object.entries(pred.model_input).map(([k, v]) => (
-                  <div key={k} className={`input-tile${CHANGED_KEYS[k]?.(pred, { date }) ? ' changed' : ''}`}>
-                    <span className="sub" style={{ fontSize: 11 }}>{k}</span>
-                    <b className="tabular" style={{ fontWeight: 600 }}>{['SCHEDULED_DEPARTURE', 'SCHEDULED_ARRIVAL'].includes(k) ? String(v).padStart(4, '0') : String(v)}</b>
-                  </div>
-                ))}
-              </div>
-              {parseDate(date).getMonth() === 9 && (
-                <p className="note" style={{ fontSize: 12, marginTop: 10, background: '#FFF6E6', color: '#7A4D00', borderRadius: 8, padding: '8px 10px' }}>
-                  October rows in the raw file use 5-digit airport IDs. The pipeline maps them to IATA codes with the DOT crosswalk before scoring.
-                </p>
-              )}
-            </section>
           </div>
         )}
       </div>

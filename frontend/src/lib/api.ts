@@ -22,6 +22,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   meta: () => request<Meta>("/api/v1/meta"),
+  health: () => request<{ assistant: { mode: "ai" | "rules" } }>("/api/v1/health"),
   summary: (p: { date: string; airline?: string; airport?: string; origin?: string; hour?: number | null }) =>
     request<Summary>("/api/v1/dashboard/summary" + query(p)),
   flights: (p: FlightFilters) => request<FlightList>("/api/v1/flights" + query({ ...p })),

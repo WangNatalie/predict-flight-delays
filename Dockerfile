@@ -1,9 +1,9 @@
-# API image for hosts such as Render, Railway or Fly.io. The web app (app/) deploys to Vercel.
+# API image for hosts such as Render, Railway or Fly.io. The web app (frontend/) deploys to Vercel.
 FROM python:3.11-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv
 COPY pyproject.toml ./
-COPY src ./src
+COPY backend ./backend
 RUN pip install --no-cache-dir -e .
 COPY configs ./configs
 COPY models/final ./models/final

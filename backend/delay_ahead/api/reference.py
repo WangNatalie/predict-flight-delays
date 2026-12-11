@@ -1,12 +1,14 @@
 """Lookup tables and demo settings for the API. Airline names follow airlines.csv."""
 import csv
 
-from delay_ahead.config import ROOT
+from delay_ahead.config import ROOT, load_config
 
 THRESHOLD_DEFINITION = "Arrival delay >= 15 minutes"
-REPLAY_TIME = "16:40"
-# The DOT data has no gate numbers, so the gate agent sees one airline at one origin airport.
-GATE_SCOPE = {"airline": "AA", "origin": "ORD", "dep_from": 1640, "dep_to": 2040}
+_demo = load_config()["demo"]
+REPLAY_TIME = _demo["time"]
+_start = int(REPLAY_TIME.replace(":", ""))
+GATE_SCOPE = {"airline": _demo["gate"]["airline"], "origin": _demo["gate"]["origin"], "window_hours": _demo["gate"]["window_hours"],
+              "dep_from": _start, "dep_to": min(_start + 100 * _demo["gate"]["window_hours"], 2359)}
 
 AIRLINES = {
     "AA": ("American Airlines Inc.", "American"), "AS": ("Alaska Airlines Inc.", "Alaska"),
