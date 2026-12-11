@@ -55,9 +55,7 @@ configs/  tests/  Dockerfile (API image)
 
 - **Target:** `IS_DELAYED` = arrival delay ≥ 15 minutes. Cancelled and diverted flights are removed.
 - **No leakage:** all post-departure columns (actual times, delay causes, taxi times, `CANCELLED`, `DIVERTED`) are removed. Tail-number ground time is also removed, because aircraft swaps on bad days leak the outcome.
-- **October 2015 airport codes:** the source uses numeric DOT IDs for October. They are mapped back to airport codes (all 307 IDs mapped, 0 rows dropped).
 - **Split by week blocks:** week number mod 5 → 0–2 train (3.52M), 3 validation (1.09M), 4 test (1.10M). Each set has flights from every season.
-- **No weather data** (out of scope for v1).
 
 ### Retrain from raw data
 
@@ -93,7 +91,7 @@ python -m delay_ahead.inference.batch_score --flights data/interim/bts_flights.p
 
 **Risk tiers** (calibrated probability, frozen on validation): Low < 0.15 ≤ Medium < 0.29 ≤ High. High is about the top 10% of flights.
 
-**Reasons:** TreeSHAP values (LightGBM `pred_contrib`) are grouped into 9 feature groups. The top 3 become plain-English text.
+**Reasons:** TreeSHAP values (LightGBM `pred_contrib`) are grouped into 9 feature groups. The top 3 become plain-English text for the app.
 
 Final model: run `20261128-180629`, saved in `models/final/`.
 
